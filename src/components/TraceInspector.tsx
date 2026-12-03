@@ -5,19 +5,28 @@ import {
   Download,
   FileCode2,
   GitBranch,
+  History,
   ListChecks,
   RefreshCw,
+  Scale,
   ShieldAlert,
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { api } from '../api/client';
-import type { CaseBundle, DecisionAction } from '../types/trustchain';
+import type {
+  CaseBundle,
+  ConflictDetail,
+  DecisionAction,
+  PolicyExplanation,
+  VerificationTier,
+} from '../types/trustchain';
 import { EvidenceGraphView } from './EvidenceGraphView';
 
 interface TraceInspectorProps {
   bundle: CaseBundle;
+  engineVersion?: number;
   onOutcomeRecorded?: (updated: CaseBundle) => void;
   readOnlyOutcome?: boolean;
   graphSource?: 'engine' | 'sim';
@@ -49,13 +58,27 @@ function actionStyle(action: DecisionAction) {
   }
 }
 
+function verificationTierColor(tier: VerificationTier): string {
+  switch (tier) {
+    case 'INDEPENDENTLY_VERIFIED':
+      return 'text-emerald-700 dark:text-emerald-400';
+    case 'EXTERNAL_ESTIMATE':
+      return 'text-amber-700 dark:text-amber-400';
+    case 'SELF_REPORTED_CLAIM':
+      return 'text-red-700 dark:text-red-400';
+    default:
+      return 'text-slate-600 dark:text-slate-400';
+  }
+}
+
 export const TraceInspector: React.FC<TraceInspectorProps> = ({
   bundle,
+  engineVersion,
   onOutcomeRecorded,
   readOnlyOutcome = false,
   graphSource = 'engine',
 }) => {
-  const { trace, outcome, card, mermaid } = bundle;
+  const { trace, outcome, card, mermaid, analysis } = bundle;
   const [tab, setTab] = useState<'overview' | 'reasoning' | 'graph' | 'raw'>('overview');
   const [opFilter, setOpFilter] = useState<string>('ALL');
   const [replayState, setReplayState] = useState<{
@@ -75,15 +98,84 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
   const sty = actionStyle(d.action);
   const ActionIcon = sty.icon;
 
+  const activeEngineVer = analysis?.authoritative_engine_version ?? engineVersion ?? trace.model_version;
+  const isHistoricalModel = trace.model_version !== activeEngineVer;
+  const isPolicyOverride = d.action !== d.model_action;
+
+  const confBreakdown = useMemo(() => {
+    if (analysis?.confidence_breakdown) return analysis.confidence_breakdown;
+    const pLo = u.p_good_interval_80[0];
+    const pHi = u.p_good_interval_80[1];
+    const isPolicy = d.decided_by.startsWith('policy:');
+    return {
+      predictive_probability: u.p_good,
+      uncertainty_interval_80: u.p_good_interval_80,
+      interval_width: Number((pHi - pLo).toFixed(4)),
+      model_leans: c.model_leans,
+      model_outcome_confidence: c.model_confidence,
+      decision_certainty: c.decision_confidence,
+      decision_certainty_kind: isPolicy
+        ? ('POLICY_RULE_ENFORCEMENT' as const)
+        : d.action === 'ESCALATE'
+          ? ('UNCERTAINTY_BAND_ESCALATION' as const)
+          : ('MODEL_ACTION_PROBABILITY' as const),
+      decision_certainty_note: isPolicy
+        ? `Deterministic rule certainty (${d.decided_by} fired). Does NOT mean 100% certainty about real-world borrower outcome.`
+        : `Derived from calibrated model p(good)=${u.p_good.toFixed(3)}.`,
+      evidence_completeness: u.data_completeness,
+    };
+  }, [analysis, u, c, d]);
+
+  const policyList: PolicyExplanation[] = useMemo(() => {
+    if (analysis?.policy_explanations) return analysis.policy_explanations;
+    return trace.policy.evaluations.map((p) => ({
+      ...p,
+      threshold_rule: 'policy rule',
+      explanation: p.detail,
+      overrode_model: trace.policy.binding.includes(p.policy_id) && d.action !== d.model_action,
+    }));
+  }, [analysis, trace.policy, d]);
+
   const sortedContribs = useMemo(
     () => [...trace.evidence.contributions].sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution)),
     [trace.evidence.contributions]
+  );
+
+  const posContribs = useMemo(
+    () => sortedContribs.filter((item) => item.contribution >= 0),
+    [sortedContribs]
+  );
+  const negContribs = useMemo(
+    () => sortedContribs.filter((item) => item.contribution < 0),
+    [sortedContribs]
   );
 
   const maxAbsContrib = useMemo(
     () => Math.max(0.5, ...sortedContribs.map((item) => Math.abs(item.contribution))),
     [sortedContribs]
   );
+
+  const reconciliation = useMemo(() => {
+    if (analysis?.reconciliation) return analysis.reconciliation;
+    const posSum = posContribs.reduce((acc, item) => acc + item.contribution, 0);
+    const negSum = negContribs.reduce((acc, item) => acc + item.contribution, 0);
+    const raw = trace.model_snapshot.bias + posSum + negSum;
+    const shrunk = u.logit * u.shrink;
+    const calLogit = c.calibration.a * shrunk + c.calibration.b;
+    return {
+      prior_bias: trace.model_snapshot.bias,
+      positive_sum: Number(posSum.toFixed(4)),
+      negative_sum: Number(negSum.toFixed(4)),
+      reconstructed_raw_logit: Number(raw.toFixed(4)),
+      raw_logit: u.logit,
+      shrink: u.shrink,
+      shrunk_logit: Number(shrunk.toFixed(4)),
+      cal_a: c.calibration.a,
+      cal_b: c.calibration.b,
+      calibrated_logit: Number(calLogit.toFixed(4)),
+      p_good: u.p_good,
+    };
+  }, [analysis, posContribs, negContribs, trace.model_snapshot.bias, u, c]);
 
   const opTypes = useMemo(() => {
     const set = new Set(trace.reasoning_path.map((s) => s.op));
@@ -113,6 +205,7 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
   };
 
   const handleRecordOutcome = async (actualGood: boolean) => {
+    if (outcome || submittingOutcome) return;
     setSubmittingOutcome(true);
     setOutcomeError(null);
     try {
@@ -135,8 +228,8 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const pLo = u.p_good_interval_80[0];
-  const pHi = u.p_good_interval_80[1];
+  const pLo = confBreakdown.uncertainty_interval_80[0];
+  const pHi = confBreakdown.uncertainty_interval_80[1];
 
   return (
     <div className="space-y-6">
@@ -149,33 +242,68 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
         className={`rounded-xl border ${sty.border} ${sty.bg} p-5`}
       >
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <div className="text-xs font-mono text-slate-600 dark:text-slate-400 tabular-nums">
-              case={trace.case_id} · trace={trace.trace_id} · model v{trace.model_version} · {trace.schema}
+              case={trace.case_id} · trace={trace.trace_id} · decided_with=Model v{trace.model_version} · active_engine=Model v{activeEngineVer} · {trace.schema}
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <div className={`inline-flex items-center gap-2 text-2xl font-bold tracking-tight ${sty.text}`}>
-                <ActionIcon className="w-6 h-6 shrink-0" />
-                <span>DECISION: {d.action}</span>
+
+            {isHistoricalModel && (
+              <div className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 font-medium">
+                <History className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                <span>
+                  Historical snapshot preserved at Model v{trace.model_version} (active engine updated to Model v{activeEngineVer}).
+                </span>
               </div>
-              <span className="text-sm text-slate-700 dark:text-slate-300">
-                decided by <span className="font-mono font-medium">{d.decided_by}</span> · model said{' '}
-                <span className="font-mono font-medium">{d.model_action}</span>
-              </span>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
-              Reason: <span className="font-mono">{d.reason}</span>
-              {Object.keys(trace.inputs.context || {}).length > 0 && (
-                <>
-                  {' · '}Context:{' '}
-                  <span className="font-mono">
-                    {Object.entries(trace.inputs.context)
-                      .map(([k, v]) => `${k}=${String(v)}`)
-                      .join(', ')}
+            )}
+
+            {/* Two-Stage Separation: Model Recommendation vs Final Policy Decision */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+              <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 px-3.5 py-2.5">
+                <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  STAGE 1 · STATISTICAL MODEL RECOMMENDATION
+                </div>
+                <div className="mt-1 flex items-baseline gap-2.5">
+                  <span className="font-mono font-bold text-base text-slate-900 dark:text-slate-100">
+                    {d.model_action}
                   </span>
-                </>
-              )}
-            </p>
+                  <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                    p(good)={u.p_good.toFixed(3)} · {d.reason}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 px-3.5 py-2.5">
+                <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  STAGE 2 · FINAL POLICY-AUDITED DECISION
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <span className={`inline-flex items-center gap-1.5 font-mono font-bold text-base ${sty.text}`}>
+                    <ActionIcon className="w-4 h-4 shrink-0" />
+                    <span>{d.action}</span>
+                  </span>
+                  <span className="text-xs font-mono text-slate-600 dark:text-slate-300">
+                    decided_by={d.decided_by}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {isPolicyOverride && (
+              <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                Policy Override Active: Model recommended {d.model_action}, overridden to {d.action} by {d.decided_by}.
+              </p>
+            )}
+
+            {Object.keys(trace.inputs.context || {}).length > 0 && (
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                Context:{' '}
+                <span className="font-mono">
+                  {Object.entries(trace.inputs.context)
+                    .map(([k, v]) => `${k}=${String(v)}`)
+                    .join(', ')}
+                </span>
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -195,7 +323,16 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
               onClick={() =>
                 downloadFile(
                   `trace_${trace.case_id}.json`,
-                  JSON.stringify({ trace, outcome }, null, 2),
+                  JSON.stringify(
+                    {
+                      authoritative_engine_version: activeEngineVer,
+                      trace,
+                      outcome,
+                      analysis,
+                    },
+                    null,
+                    2
+                  ),
                   'application/json'
                 )
               }
@@ -216,7 +353,7 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
               <ShieldAlert className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
             )}
             <span className="font-semibold text-slate-900 dark:text-slate-100">
-              Replay check (deterministic re-execution matches trace): {String(replayState.result.ok)}
+              Replay check (Model v{trace.model_version} snapshot reproduces identically): {String(replayState.result.ok)}
             </span>
             <span className="text-slate-500 dark:text-slate-400 truncate">
               digest={replayState.result.replay_digest.slice(0, 24)}…
@@ -231,9 +368,17 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
         <div className="mt-5 pt-4 border-t border-slate-200/80 dark:border-slate-800/80 space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
             <div className="font-medium text-slate-700 dark:text-slate-300">
-              p(good) = <span className="font-mono font-semibold text-sm text-slate-900 dark:text-slate-100 tabular-nums">{u.p_good.toFixed(3)}</span>
+              Predictive p(good) ={' '}
+              <span className="font-mono font-semibold text-sm text-slate-900 dark:text-slate-100 tabular-nums">
+                {confBreakdown.predictive_probability.toFixed(3)}
+              </span>
               {' · '}
-              80% interval = <span className="font-mono tabular-nums">[{pLo.toFixed(4)}, {pHi.toFixed(4)}]</span>
+              80% Uncertainty Interval ={' '}
+              <span className="font-mono tabular-nums">
+                [{pLo.toFixed(4)}, {pHi.toFixed(4)}]
+              </span>
+              {' · '}
+              Width <span className="font-mono tabular-nums">{confBreakdown.interval_width.toFixed(3)}</span>
             </div>
             <div className="text-slate-500 dark:text-slate-400 font-mono tabular-nums">
               deny_thr={cfg.deny_thr} · p_lo_floor={cfg.p_lo_floor} · approve_thr={cfg.approve_thr}
@@ -241,7 +386,6 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
           </div>
 
           <div className="relative h-4 rounded-md bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
-            {/* Threshold markers */}
             <div
               className="absolute inset-y-0 border-l border-dashed border-red-500/70 z-10"
               style={{ left: `${cfg.deny_thr * 100}%` }}
@@ -258,7 +402,6 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
               title={`approve_thr=${cfg.approve_thr}`}
             />
 
-            {/* 80% confidence interval band */}
             <motion.div
               initial={{ opacity: 0, scaleX: 0 }}
               animate={{ opacity: 1, scaleX: 1 }}
@@ -270,7 +413,6 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
               }}
               className="absolute inset-y-0.5 rounded bg-teal-600/30 dark:bg-teal-400/30 border border-teal-600/60 dark:border-teal-400/60"
             />
-            {/* Point estimate pin */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -280,51 +422,59 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
             />
           </div>
 
-          {/* Tabular KPI grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-4 pt-2 text-xs">
+          {/* Disambiguated Confidence, Uncertainty & Completeness Metrics */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 pt-2 text-xs">
             <div>
-              <div className="text-slate-500 dark:text-slate-400">decision-confidence</div>
+              <div className="text-slate-500 dark:text-slate-400">Predictive p(good)</div>
               <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-                {c.decision_confidence.toFixed(3)}
+                {confBreakdown.predictive_probability.toFixed(3)} ({confBreakdown.model_leans})
               </div>
             </div>
             <div>
-              <div className="text-slate-500 dark:text-slate-400">completeness</div>
+              <div className="text-slate-500 dark:text-slate-400">Model Outcome Confidence</div>
               <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-                {u.data_completeness.toFixed(2)}
+                {confBreakdown.model_outcome_confidence.toFixed(3)}
               </div>
             </div>
             <div>
-              <div className="text-slate-500 dark:text-slate-400">max-conflict</div>
+              <div className="text-slate-500 dark:text-slate-400">
+                {confBreakdown.decision_certainty_kind === 'POLICY_RULE_ENFORCEMENT'
+                  ? 'Policy Rule Certainty'
+                  : 'Decision Certainty'}
+              </div>
               <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-                {u.max_source_conflict.toFixed(2)}
+                {confBreakdown.decision_certainty.toFixed(3)}
+                {confBreakdown.decision_certainty_kind === 'POLICY_RULE_ENFORCEMENT' && (
+                  <span className="ml-1 font-sans text-[11px] font-normal text-amber-700 dark:text-amber-400">
+                    (rule fired)
+                  </span>
+                )}
               </div>
             </div>
             <div>
-              <div className="text-slate-500 dark:text-slate-400">mean-source-reliability</div>
+              <div className="text-slate-500 dark:text-slate-400">Evidence Completeness</div>
               <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-                {u.mean_source_reliability.toFixed(2)}
+                {(confBreakdown.evidence_completeness * 100).toFixed(0)}% ({u.data_completeness.toFixed(2)})
               </div>
             </div>
             <div>
-              <div className="text-slate-500 dark:text-slate-400">logit / sd</div>
+              <div className="text-slate-500 dark:text-slate-400">Max Conflict / Mean Rel.</div>
               <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-                {u.logit >= 0 ? '+' : ''}{u.logit.toFixed(3)} ± {u.logit_sd.toFixed(2)}
+                {u.max_source_conflict.toFixed(2)} / {u.mean_source_reliability.toFixed(2)}
               </div>
             </div>
             <div>
-              <div className="text-slate-500 dark:text-slate-400">shrink</div>
+              <div className="text-slate-500 dark:text-slate-400">Logit / Shrink / Cal</div>
               <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-                ×{u.shrink.toFixed(2)}
-              </div>
-            </div>
-            <div>
-              <div className="text-slate-500 dark:text-slate-400">calibration (a, b)</div>
-              <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-                {c.calibration.a.toFixed(2)}, {c.calibration.b.toFixed(2)}
+                {u.logit >= 0 ? '+' : ''}
+                {u.logit.toFixed(2)} ± {u.logit_sd.toFixed(2)} · ×{u.shrink.toFixed(2)}
               </div>
             </div>
           </div>
+
+          <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+            {confBreakdown.decision_certainty_note}
+          </p>
         </div>
       </motion.section>
 
@@ -375,19 +525,24 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
             transition={{ duration: 0.16 }}
             className="space-y-6"
           >
-            {/* Evidence Contributions */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-4 border-b border-slate-200 dark:border-slate-800">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  EVIDENCE → CONTRIBUTION (log-odds) [provenance]
-                </h3>
+            {/* Evidence Contributions (Positive & Negative) + Exact Log-Odds Reconciliation */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Evidence Contributions (log-odds)
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums font-mono">
+                    {posContribs.length} supporting (+{reconciliation.positive_sum.toFixed(3)}) · {negContribs.length} opposing ({reconciliation.negative_sum.toFixed(3)})
+                  </p>
+                </div>
                 <span className="text-xs text-slate-500 dark:text-slate-400">
                   + SUPPORTS_APPROVAL · − SUPPORTS_DENIAL
                 </span>
               </div>
 
               {sortedContribs.length === 0 ? (
-                <p className="py-6 text-sm text-slate-500 dark:text-slate-400">
+                <p className="py-4 text-sm text-slate-500 dark:text-slate-400">
                   No model feature observations supplied.
                 </p>
               ) : (
@@ -441,7 +596,7 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                         </div>
 
                         <div className="lg:col-span-4 text-slate-600 dark:text-slate-300 font-mono tabular-nums lg:text-right">
-                          ← {item.sources.join(', ')} (rel {item.reliability.toFixed(2)}
+                          {item.effect} · {item.sources.join(', ')} (rel {item.reliability.toFixed(2)}
                           {item.conflict_severity > 0 ? `, conflict ${item.conflict_severity.toFixed(2)}` : ''})
                         </div>
                       </div>
@@ -449,41 +604,127 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                   })}
                 </div>
               )}
+
+              {/* Mathematical Log-Odds Reconciliation Footer */}
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 text-xs font-mono tabular-nums text-slate-700 dark:text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <Scale className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                <span className="font-sans font-medium text-slate-600 dark:text-slate-400">Reconciliation:</span>
+                <span>prior bias ({reconciliation.prior_bias.toFixed(3)})</span>
+                <span>+ pos ({reconciliation.positive_sum >= 0 ? '+' : ''}{reconciliation.positive_sum.toFixed(4)})</span>
+                <span>+ neg ({reconciliation.negative_sum.toFixed(4)})</span>
+                <span>= raw logit {reconciliation.raw_logit >= 0 ? '+' : ''}{reconciliation.raw_logit.toFixed(4)}</span>
+                <span>× shrink {reconciliation.shrink.toFixed(2)} ({reconciliation.shrunk_logit.toFixed(4)})</span>
+                <span>→ cal ({reconciliation.cal_a.toFixed(2)}·z + {reconciliation.cal_b.toFixed(2)} = {reconciliation.calibrated_logit.toFixed(4)})</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  → p(good)={reconciliation.p_good.toFixed(4)}
+                </span>
+              </div>
             </div>
 
-            {/* Conflicts & Missing Info & Policies (3-column clean grid, single elevation) */}
+            {/* Source Provenance, Authenticity Tier & Freshness Table */}
+            {analysis && analysis.provenance_observations.length > 0 && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Evidence Provenance, Source Authenticity &amp; Freshness
+                  </h3>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    Distinguishes independently verified feeds from unverified self-reported claims
+                  </span>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-mono">
+                        <th className="py-2 pr-3 font-medium">obs</th>
+                        <th className="py-2 px-2 font-medium">feature = value</th>
+                        <th className="py-2 px-2 font-medium">source</th>
+                        <th className="py-2 px-2 font-medium">verification tier</th>
+                        <th className="py-2 px-2 font-medium text-right">age / freshness</th>
+                        <th className="py-2 px-2 font-medium text-right">base → eff_rel</th>
+                        <th className="py-2 pl-2 font-medium text-right">agg. share</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 font-mono tabular-nums">
+                      {analysis.provenance_observations.map((o) => (
+                        <tr key={o.obs_id}>
+                          <td className="py-2 pr-3 font-semibold text-slate-900 dark:text-slate-100">{o.obs_id}</td>
+                          <td className="py-2 px-2 text-slate-800 dark:text-slate-200">
+                            {o.feature}={String(o.value)}
+                          </td>
+                          <td className="py-2 px-2 text-slate-700 dark:text-slate-300">{o.source}</td>
+                          <td className={`py-2 px-2 font-sans font-medium ${verificationTierColor(o.verification_tier)}`}>
+                            {o.verification_label}
+                          </td>
+                          <td className="py-2 px-2 text-right text-slate-700 dark:text-slate-300">
+                            {o.age_days}d · {(o.freshness * 100).toFixed(0)}%
+                            {o.stale_penalty > 0.005 ? ` (−${(o.stale_penalty * 100).toFixed(0)}%)` : ''}
+                          </td>
+                          <td className="py-2 px-2 text-right text-slate-800 dark:text-slate-200">
+                            {o.base_reliability.toFixed(3)} →{' '}
+                            <span className="font-semibold">{o.eff_reliability.toFixed(3)}</span>
+                          </td>
+                          <td className="py-2 pl-2 text-right text-slate-700 dark:text-slate-300">
+                            {o.aggregation_weight_share !== null
+                              ? `${(o.aggregation_weight_share * 100).toFixed(1)}%`
+                              : 'bool rule'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Conflicts & Missing Info & Policies */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
               {/* Conflicting Evidence */}
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 pb-3 border-b border-slate-200 dark:border-slate-800">
-                  CONFLICTING EVIDENCE ({trace.conflicts.length})
+                  Conflicting Evidence ({trace.conflicts.length})
                 </h3>
-                {trace.conflicts.length === 0 ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">none</p>
+                {(analysis?.conflict_details ?? trace.conflicts).length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">No source disagreements detected.</p>
                 ) : (
                   <div className="space-y-4">
-                    {trace.conflicts.map((k, idx) => (
-                      <div key={idx} className="text-xs space-y-1.5">
+                    {(analysis?.conflict_details ?? (trace.conflicts as unknown as ConflictDetail[])).map((k, idx) => (
+                      <div key={idx} className="text-xs space-y-1.5 pb-3 last:pb-0 border-b last:border-b-0 border-slate-100 dark:border-slate-800/70">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono font-semibold text-amber-700 dark:text-amber-400">
                             {k.type === 'SOURCE_DISAGREEMENT' ? k.feature : 'SIGNAL_TENSION'}
                           </span>
                           <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
                             severity {k.severity.toFixed(2)}
+                            {k.tolerance_scale ? ` · tol ${k.tolerance_scale}` : ''}
                           </span>
                         </div>
                         {k.type === 'SOURCE_DISAGREEMENT' && k.observations ? (
                           <>
-                            <ul className="space-y-0.5 text-slate-600 dark:text-slate-300 font-mono">
+                            <ul className="space-y-1 text-slate-700 dark:text-slate-300 font-mono">
                               {k.observations.map((o) => (
-                                <li key={o.obs_id}>
-                                  {o.source}={String(o.value)} (rel {o.eff_reliability.toFixed(2)})
+                                <li key={o.obs_id} className="flex items-baseline justify-between gap-2">
+                                  <span>
+                                    {o.source}={String(o.value)}{' '}
+                                    <span className={`font-sans text-[11px] ${verificationTierColor(o.verification_tier)}`}>
+                                      ({o.verification_label})
+                                    </span>
+                                  </span>
+                                  <span className="tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                                    rel {o.eff_reliability.toFixed(2)} · {(o.weight_share * 100).toFixed(0)}%
+                                  </span>
                                 </li>
                               ))}
                             </ul>
-                            <div className="text-slate-500 dark:text-slate-400 font-mono">
-                              ⇒ {k.resolution} → <strong className="text-slate-900 dark:text-slate-100">{String(k.resolved_value)}</strong>
+                            <div className="text-slate-600 dark:text-slate-300 font-mono">
+                              {k.resolution} → <strong className="text-slate-900 dark:text-slate-100">{String(k.resolved_value)}</strong>
                             </div>
+                            {k.weight_explanation && (
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                                {k.weight_explanation}
+                              </p>
+                            )}
                           </>
                         ) : (
                           <div className="text-slate-600 dark:text-slate-300 space-y-1">
@@ -495,6 +736,9 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                         )}
                       </div>
                     ))}
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      All contradictory observations remain recorded in the trace and evidence graph; none are silently discarded.
+                    </p>
                   </div>
                 )}
               </div>
@@ -502,20 +746,20 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
               {/* Missing Information */}
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 pb-3 border-b border-slate-200 dark:border-slate-800">
-                  MISSING INFORMATION ({trace.missing_information.length})
+                  Missing Information ({trace.missing_information.length})
                 </h3>
                 {trace.missing_information.length === 0 ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">none</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">All feature specifications supplied.</p>
                 ) : (
                   <div className="divide-y divide-slate-100 dark:divide-slate-800/70">
                     {trace.missing_information.map((m) => (
-                      <div key={m.field} className="py-2 first:pt-0 last:pb-0 text-xs flex items-baseline justify-between gap-2">
+                      <div key={m.field} className="py-2.5 first:pt-0 last:pb-0 text-xs flex items-baseline justify-between gap-2">
                         <div>
                           <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">{m.field}</span>
                           {m.required && (
                             <span className="ml-1.5 font-mono text-amber-700 dark:text-amber-400">(REQUIRED)</span>
                           )}
-                          {m.note && <span className="ml-1.5 text-slate-500 dark:text-slate-400">· {m.note}</span>}
+                          {m.note && <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{m.note}</div>}
                         </div>
                         <span className="font-mono tabular-nums text-slate-600 dark:text-slate-400 shrink-0">
                           ±{m.expected_logit_swing.toFixed(2)} logit
@@ -529,11 +773,11 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
               {/* Policy Constraints */}
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 pb-3 border-b border-slate-200 dark:border-slate-800">
-                  POLICY CONSTRAINTS ({trace.policy.evaluations.filter((p) => p.triggered).length} fired)
+                  Policy Constraints ({policyList.filter((p) => p.triggered).length} fired)
                 </h3>
                 <div className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                  {trace.policy.evaluations.map((p) => (
-                    <div key={p.policy_id} className="py-2 first:pt-0 last:pb-0 text-xs space-y-0.5">
+                  {policyList.map((p) => (
+                    <div key={p.policy_id} className="py-2.5 first:pt-0 last:pb-0 text-xs space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span
                           className={`font-mono font-semibold ${
@@ -547,25 +791,30 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                           {p.policy_id} {p.name}
                         </span>
                         <span className="font-mono text-slate-500 dark:text-slate-400">
-                          {p.triggered ? `FIRED → ${p.effect}` : 'clear'}
+                          {p.triggered ? `${p.overrode_model ? 'OVERRIDE' : 'FIRED'} → ${p.effect}` : 'clear'}
                         </span>
                       </div>
-                      <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">{p.detail}</div>
+                      <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        {p.threshold_rule}
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {p.explanation}
+                      </p>
                     </div>
                   ))}
                 </div>
               </div>
             </div>
 
-            {/* Outcome Feedback, Error Attribution & Learning Update */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            {/* Outcome Feedback, Heuristic Attribution & Causal Counterfactual Learning */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  OUTCOME FEEDBACK, ERROR ATTRIBUTION &amp; LEARNING
+                  Outcome Feedback, Error Attribution &amp; Model Learning
                 </h3>
                 {outcome && (
                   <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                    OUTCOME: {outcome.actual_outcome} ⇒ {outcome.classification} · brier={outcome.brier}
+                    OUTCOME: {outcome.actual_outcome} · {outcome.classification} · brier={outcome.brier}
                   </span>
                 )}
               </div>
@@ -576,9 +825,9 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                 ) : (
                   <div className="space-y-4">
                     <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                      Record the delayed ground-truth outcome (<span className="font-mono">GOOD</span> or{' '}
-                      <span className="font-mono">DEFAULT</span>) to run error attribution, counterfactual leave-one-source-out checks,
-                      and update source reliability, model weights, and calibration.
+                      Record the verified ground-truth outcome (<span className="font-mono">GOOD</span> or{' '}
+                      <span className="font-mono">DEFAULT</span>) to compute error attribution, counterfactual leave-one-source-out checks,
+                      and update Beta source reliabilities, model feature weights, and Platt calibration.
                     </p>
                     <div className="flex flex-col sm:flex-row gap-3">
                       <input
@@ -616,7 +865,7 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                 <div className="space-y-5">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
                     <div>
-                      <div className="text-slate-500 dark:text-slate-400">Actual Outcome</div>
+                      <div className="text-slate-500 dark:text-slate-400">Verified Outcome</div>
                       <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
                         {outcome.actual_outcome}
                       </div>
@@ -634,61 +883,134 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                       </div>
                     </div>
                     <div>
-                      <div className="text-slate-500 dark:text-slate-400">Notes</div>
+                      <div className="text-slate-500 dark:text-slate-400">Historical Trace Lock</div>
                       <div className="font-mono text-slate-700 dark:text-slate-300 mt-0.5">
-                        {outcome.notes || '—'}
+                        Model v{trace.model_version} unchanged · duplicate rejected
                       </div>
                     </div>
                   </div>
 
+                  {/* Portfolio Before-and-After Metrics Delta */}
+                  {analysis?.metrics_delta && (
+                    <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        Portfolio Metrics: Before vs. After Outcome Learning
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs text-left border-collapse font-mono tabular-nums">
+                          <thead>
+                            <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                              <th className="py-1.5 pr-3 font-medium">stage</th>
+                              <th className="py-1.5 px-3 font-medium text-right">outcomes (n)</th>
+                              <th className="py-1.5 px-3 font-medium text-right">brier</th>
+                              <th className="py-1.5 px-3 font-medium text-right">log_loss</th>
+                              <th className="py-1.5 px-3 font-medium text-right">accuracy</th>
+                              <th className="py-1.5 pl-3 font-medium text-right">ECE</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                            <tr>
+                              <td className="py-1.5 pr-3 text-slate-600 dark:text-slate-400">Before outcome</td>
+                              <td className="py-1.5 px-3 text-right">{analysis.metrics_delta.before.n}</td>
+                              <td className="py-1.5 px-3 text-right">{analysis.metrics_delta.before.brier ?? '—'}</td>
+                              <td className="py-1.5 px-3 text-right">{analysis.metrics_delta.before.log_loss ?? '—'}</td>
+                              <td className="py-1.5 px-3 text-right">{analysis.metrics_delta.before.accuracy ?? '—'}</td>
+                              <td className="py-1.5 pl-3 text-right">{analysis.metrics_delta.before.ECE ?? '—'}</td>
+                            </tr>
+                            <tr>
+                              <td className="py-1.5 pr-3 font-semibold text-teal-700 dark:text-teal-400">After outcome</td>
+                              <td className="py-1.5 px-3 text-right font-semibold">{analysis.metrics_delta.after.n}</td>
+                              <td className="py-1.5 px-3 text-right font-semibold">{analysis.metrics_delta.after.brier ?? '—'}</td>
+                              <td className="py-1.5 px-3 text-right font-semibold">{analysis.metrics_delta.after.log_loss ?? '—'}</td>
+                              <td className="py-1.5 px-3 text-right font-semibold">{analysis.metrics_delta.after.accuracy ?? '—'}</td>
+                              <td className="py-1.5 pl-3 text-right font-semibold">{analysis.metrics_delta.after.ECE ?? '—'}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
                   {outcome.error_attribution && (
-                    <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                          ERROR ATTRIBUTION: primary={outcome.error_attribution.primary_cause}
-                        </div>
-                        <div className="text-xs font-mono text-red-700 dark:text-red-400">
-                          blamed sources: {outcome.error_attribution.blamed_sources.join(', ') || 'none'}
-                        </div>
-                      </div>
-
-                      <p className="text-xs text-slate-700 dark:text-slate-300">
-                        remedy: {outcome.error_attribution.recommended_remediation}
-                      </p>
-
-                      {/* Cause Distribution Bars */}
-                      <div className="space-y-2">
-                        {Object.entries(outcome.error_attribution.cause_distribution).map(([cause, share]) => (
-                          <div key={cause} className="grid grid-cols-12 items-center gap-3 text-xs">
-                            <div className="col-span-5 sm:col-span-4 font-mono text-slate-700 dark:text-slate-300 truncate">
-                              {cause}
-                            </div>
-                            <div className="col-span-5 sm:col-span-6 h-2.5 rounded bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                              <motion.div
-                                initial={{ scaleX: 0 }}
-                                animate={{ scaleX: 1 }}
-                                transition={{ duration: 0.3 }}
-                                style={{ width: `${share * 100}%`, transformOrigin: 'left' }}
-                                className="h-full bg-teal-600 dark:bg-teal-500"
-                              />
-                            </div>
-                            <div className="col-span-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                              {(share * 100).toFixed(0)}%
-                            </div>
+                    <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-5">
+                      {/* Heuristic Attribution Section */}
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            HEURISTIC ERROR ATTRIBUTION (Log-Odds Decomposition — Not Causal Proof)
                           </div>
-                        ))}
+                          <div className="text-xs font-mono text-red-700 dark:text-red-400">
+                            primary={outcome.error_attribution.primary_cause} · blamed={outcome.error_attribution.blamed_sources.join(', ') || 'none'}
+                          </div>
+                        </div>
+
+                        <p className="text-xs text-slate-700 dark:text-slate-300">
+                          Recommended remediation: {outcome.error_attribution.recommended_remediation}
+                        </p>
+
+                        <div className="space-y-2">
+                          {Object.entries(outcome.error_attribution.cause_distribution).map(([cause, share]) => (
+                            <div key={cause} className="grid grid-cols-12 items-center gap-3 text-xs">
+                              <div className="col-span-5 sm:col-span-4 font-mono text-slate-700 dark:text-slate-300 truncate">
+                                {cause}
+                              </div>
+                              <div className="col-span-5 sm:col-span-6 h-2.5 rounded bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                <motion.div
+                                  initial={{ scaleX: 0 }}
+                                  animate={{ scaleX: 1 }}
+                                  transition={{ duration: 0.3 }}
+                                  style={{ width: `${share * 100}%`, transformOrigin: 'left' }}
+                                  className="h-full bg-teal-600 dark:bg-teal-500"
+                                />
+                              </div>
+                              <div className="col-span-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                                {(share * 100).toFixed(0)}%
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {outcome.error_attribution.misleading_evidence.length > 0 && (
+                          <div className="overflow-x-auto pt-1">
+                            <table className="w-full text-xs text-left border-collapse font-mono tabular-nums">
+                              <thead>
+                                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                                  <th className="py-1.5 pr-3 font-medium">misleading feature</th>
+                                  <th className="py-1.5 px-3 font-medium">heuristic cause</th>
+                                  <th className="py-1.5 px-3 font-medium text-right">misleading_logit</th>
+                                  <th className="py-1.5 px-3 font-medium">sources</th>
+                                  <th className="py-1.5 pl-3 font-medium text-right">reliability</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                                {outcome.error_attribution.misleading_evidence.map((m) => (
+                                  <tr key={m.feature}>
+                                    <td className="py-1.5 pr-3 text-slate-900 dark:text-slate-100">{m.feature}</td>
+                                    <td className="py-1.5 px-3 text-amber-700 dark:text-amber-400">{m.cause}</td>
+                                    <td className="py-1.5 px-3 text-right">{m.misleading_logit.toFixed(4)}</td>
+                                    <td className="py-1.5 px-3 text-slate-700 dark:text-slate-300">{m.sources.join(', ')}</td>
+                                    <td className="py-1.5 pl-3 text-right">{m.reliability.toFixed(3)}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
                       </div>
 
-                      {/* Counterfactual Sources Table */}
-                      <div>
-                        <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 mb-2">
-                          Counterfactual Leave-One-Source-Out Check
+                      {/* Causal Counterfactual Leave-One-Source-Out Check */}
+                      <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          COUNTERFACTUAL LEAVE-ONE-SOURCE-OUT CHECK (Causal Ablation Re-evaluation)
                         </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Each row drops a single source from the trace inputs and re-runs deterministic evaluation to measure how p(good) shifts toward ground truth.
+                        </p>
                         <div className="overflow-x-auto">
                           <table className="w-full text-xs text-left border-collapse">
                             <thead>
                               <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-mono">
-                                <th className="py-2 pr-3 font-medium">source</th>
+                                <th className="py-2 pr-3 font-medium">source omitted</th>
                                 <th className="py-2 px-3 font-medium text-right">p_good_without</th>
                                 <th className="py-2 px-3 font-medium text-right">effect_toward_truth</th>
                                 <th className="py-2 px-3 font-medium">action_without</th>
@@ -723,59 +1045,102 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                             </tbody>
                           </table>
                         </div>
-                        <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
                           {outcome.error_attribution.note}
                         </p>
                       </div>
                     </div>
                   )}
 
-                  {/* Learning Update */}
-                  <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                  {/* Learning Update: Source Reliability + Model Weight Changes + Calibration */}
+                  <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
                     <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
                       <span className="font-semibold text-slate-900 dark:text-slate-100">
-                        LEARNING UPDATE → model v{outcome.learning_update.new_model_version}
+                        MODEL PARAMETER UPDATE → Active Engine Model v{outcome.learning_update.new_model_version}
                       </span>
                       <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                        cal_a: {outcome.learning_update.calibration.a[0]} → {outcome.learning_update.calibration.a[1]} ·
-                        cal_b: {outcome.learning_update.calibration.b[0]} → {outcome.learning_update.calibration.b[1]} ·
+                        cal_a: {outcome.learning_update.calibration.a[0]} → {outcome.learning_update.calibration.a[1]} ·{' '}
+                        cal_b: {outcome.learning_update.calibration.b[0]} → {outcome.learning_update.calibration.b[1]} ·{' '}
                         bias: {outcome.learning_update.bias[0]} → {outcome.learning_update.bias[1]}
                       </span>
                     </div>
 
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs text-left border-collapse">
-                        <thead>
-                          <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-mono">
-                            <th className="py-2 pr-3 font-medium">source</th>
-                            <th className="py-2 px-3 font-medium text-right">reliability_before</th>
-                            <th className="py-2 px-3 font-medium text-right">reliability_after</th>
-                            <th className="py-2 px-3 font-medium text-right">logloss_gain</th>
-                            <th className="py-2 pl-3 font-medium text-right">effect_toward_truth</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 font-mono tabular-nums">
-                          {Object.entries(outcome.learning_update.source_updates).map(([src, su]) => (
-                            <tr key={src}>
-                              <td className="py-2 pr-3 text-slate-900 dark:text-slate-100">{src}</td>
-                              <td className="py-2 px-3 text-right text-slate-600 dark:text-slate-400">
-                                {su.reliability_before ?? '—'}
-                              </td>
-                              <td className="py-2 px-3 text-right font-semibold text-slate-900 dark:text-slate-100">
-                                {su.reliability_after}
-                              </td>
-                              <td className="py-2 px-3 text-right text-slate-700 dark:text-slate-300">
-                                {su.logloss_gain >= 0 ? '+' : ''}
-                                {su.logloss_gain}
-                              </td>
-                              <td className="py-2 pl-3 text-right text-slate-700 dark:text-slate-300">
-                                {su.effect_toward_truth >= 0 ? '+' : ''}
-                                {su.effect_toward_truth}
-                              </td>
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs text-left border-collapse">
+                          <thead>
+                            <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-mono">
+                              <th className="py-2 pr-3 font-medium">source</th>
+                              <th className="py-2 px-2 font-medium text-right">before</th>
+                              <th className="py-2 px-2 font-medium text-right">after</th>
+                              <th className="py-2 px-2 font-medium text-right">logloss_gain</th>
+                              <th className="py-2 pl-2 font-medium text-right">truth_effect</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 font-mono tabular-nums">
+                            {Object.entries(outcome.learning_update.source_updates).map(([src, su]) => (
+                              <tr key={src}>
+                                <td className="py-2 pr-3 text-slate-900 dark:text-slate-100">{src}</td>
+                                <td className="py-2 px-2 text-right text-slate-600 dark:text-slate-400">
+                                  {su.reliability_before ?? '—'}
+                                </td>
+                                <td className="py-2 px-2 text-right font-semibold text-slate-900 dark:text-slate-100">
+                                  {su.reliability_after}
+                                </td>
+                                <td className="py-2 px-2 text-right text-slate-700 dark:text-slate-300">
+                                  {su.logloss_gain >= 0 ? '+' : ''}
+                                  {su.logloss_gain}
+                                </td>
+                                <td className="py-2 pl-2 text-right text-slate-700 dark:text-slate-300">
+                                  {su.effect_toward_truth >= 0 ? '+' : ''}
+                                  {su.effect_toward_truth}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs text-left border-collapse">
+                          <thead>
+                            <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-mono">
+                              <th className="py-2 pr-3 font-medium">model weight</th>
+                              <th className="py-2 px-2 font-medium text-right">before</th>
+                              <th className="py-2 px-2 font-medium text-right">after</th>
+                              <th className="py-2 pl-2 font-medium text-right">delta</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 font-mono tabular-nums">
+                            {Object.entries(outcome.learning_update.weight_changes).map(([feat, [before, after]]) => {
+                              const delta = after - before;
+                              return (
+                                <tr key={feat}>
+                                  <td className="py-2 pr-3 text-slate-900 dark:text-slate-100">{feat}</td>
+                                  <td className="py-2 px-2 text-right text-slate-600 dark:text-slate-400">
+                                    {before.toFixed(4)}
+                                  </td>
+                                  <td className="py-2 px-2 text-right font-semibold text-slate-900 dark:text-slate-100">
+                                    {after.toFixed(4)}
+                                  </td>
+                                  <td
+                                    className={`py-2 pl-2 text-right ${
+                                      delta > 0
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : delta < 0
+                                          ? 'text-red-700 dark:text-red-400'
+                                          : 'text-slate-500 dark:text-slate-400'
+                                    }`}
+                                  >
+                                    {delta >= 0 ? '+' : ''}
+                                    {delta.toFixed(4)}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -844,10 +1209,14 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
             className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"
           >
             <EvidenceGraphView
+              key={trace.trace_id}
               caseId={trace.case_id}
               nodes={trace.graph.nodes}
               edges={trace.graph.edges}
               mermaid={mermaid}
+              trace={trace}
+              outcome={outcome}
+              analysis={analysis}
               source={graphSource}
             />
           </motion.div>
@@ -864,7 +1233,9 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
           >
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-100 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-800">
-                <span className="text-xs font-mono text-slate-400">render_card(trace{outcome ? ', outcome' : ''})</span>
+                <span className="text-xs font-mono text-slate-400">
+                  render_card(trace{outcome ? ', outcome' : ''}) · trace Model v{trace.model_version} · active Engine Model v{activeEngineVer}
+                </span>
                 <button
                   type="button"
                   onClick={() => downloadFile(`graph_${trace.case_id}.mmd`, mermaid, 'text/plain')}
@@ -882,7 +1253,7 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                 Trace &amp; Outcome JSON ({trace.trace_id})
               </div>
               <pre className="text-[11px] font-mono leading-relaxed overflow-x-auto max-h-[480px]">
-                {JSON.stringify({ trace, outcome }, null, 2)}
+                {JSON.stringify({ authoritative_engine_version: activeEngineVer, trace, outcome, analysis }, null, 2)}
               </pre>
             </div>
           </motion.div>

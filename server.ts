@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const DATA_DIR = path.resolve(process.env.TRUSTCHAIN_DATA_DIR || path.join(__dirname, 'trustchain_out'));
 
 interface PendingRequest {
   resolve: (data: unknown) => void;
@@ -26,6 +28,7 @@ class PythonBridge {
     const scriptPath = path.resolve(__dirname, 'server', 'python_bridge.py');
     const proc = spawn('python3', [scriptPath], {
       cwd: __dirname,
+      env: { ...process.env, TRUSTCHAIN_DATA_DIR: DATA_DIR },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
 
@@ -90,6 +93,13 @@ async function startServer() {
   const bridge = new PythonBridge();
 
   app.use(express.json({ limit: '10mb' }));
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ ok: false, error: 'Invalid JSON request body.' });
+      return;
+    }
+    next(err);
+  });
 
   const handle =
     (fn: (req: Request) => Promise<unknown>) =>
@@ -103,31 +113,62 @@ async function startServer() {
       }
     };
 
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      data: {
+        status: 'ok',
+        auth_required: false,
+      },
+    });
+  });
+
   app.get('/api/meta', handle(() => bridge.call('get_meta')));
-  app.post('/api/demo', handle((req) => bridge.call('run_demo_case', { case_id: req.body?.case_id || 'DEMO-001' })));
-  app.post('/api/world-case', handle((req) => bridge.call('generate_world_case', { seed: req.body?.seed ?? null })));
+  app.post(
+    '/api/demo',
+    handle((req) => bridge.call('run_demo_case', { case_id: req.body?.case_id || 'DEMO-001' }))
+  );
+  app.post(
+    '/api/world-case',
+    handle((req) => bridge.call('generate_world_case', { seed: req.body?.seed ?? null }))
+  );
   app.post(
     '/api/decide',
-    handle((req) =>
-      bridge.call('decide', {
-        case_id: req.body?.case_id,
-        observations: req.body?.observations,
-        context: req.body?.context || {},
-      })
-    )
+    handle((req) => {
+      if (typeof req.body?.case_id !== 'string' || !req.body.case_id.trim()) {
+        throw new Error('case_id must be a non-empty string.');
+      }
+      if (!Array.isArray(req.body?.observations)) {
+        throw new Error('observations must be an array.');
+      }
+      return bridge.call('decide', {
+        case_id: req.body.case_id,
+        observations: req.body.observations,
+        context: req.body?.context && typeof req.body.context === 'object' ? req.body.context : {},
+      });
+    })
   );
-  app.get('/api/cases/:caseId', handle((req) => bridge.call('get_case', { case_id: req.params.caseId })));
+  app.get(
+    '/api/cases/:caseId',
+    handle((req) => bridge.call('get_case', { case_id: req.params.caseId }))
+  );
   app.post(
     '/api/cases/:caseId/outcome',
-    handle((req) =>
-      bridge.call('record_outcome', {
+    handle((req) => {
+      if (typeof req.body?.actual_good !== 'boolean') {
+        throw new Error('actual_good must be explicitly provided as a boolean (true or false).');
+      }
+      return bridge.call('record_outcome', {
         case_id: req.params.caseId,
-        actual_good: Boolean(req.body?.actual_good),
-        notes: req.body?.notes || '',
-      })
-    )
+        actual_good: req.body.actual_good,
+        notes: typeof req.body?.notes === 'string' ? req.body.notes : '',
+      });
+    })
   );
-  app.post('/api/cases/:caseId/replay', handle((req) => bridge.call('replay_check', { case_id: req.params.caseId })));
+  app.post(
+    '/api/cases/:caseId/replay',
+    handle((req) => bridge.call('replay_check', { case_id: req.params.caseId }))
+  );
   app.post(
     '/api/upstream',
     handle((req) =>
@@ -148,7 +189,10 @@ async function startServer() {
       })
     )
   );
-  app.get('/api/simulate/cases/:caseId', handle((req) => bridge.call('get_sim_case', { case_id: req.params.caseId })));
+  app.get(
+    '/api/simulate/cases/:caseId',
+    handle((req) => bridge.call('get_sim_case', { case_id: req.params.caseId }))
+  );
   app.post(
     '/api/verify-log',
     handle((req) =>
@@ -158,11 +202,30 @@ async function startServer() {
       })
     )
   );
-  app.post('/api/selftest', handle(() => bridge.call('selftest')));
-  app.post('/api/config', handle((req) => bridge.call('update_config', { cfg_dict: req.body?.config || {} })));
-  app.post('/api/reset', handle((req) => bridge.call('reset_engine', { keep_config: Boolean(req.body?.keep_config) })));
   app.get('/api/state/export', handle(() => bridge.call('export_state')));
-  app.post('/api/state/import', handle((req) => bridge.call('import_state', { state: req.body?.state })));
+
+  app.post('/api/selftest', handle(() => bridge.call('selftest')));
+  app.post(
+    '/api/config',
+    handle((req) => bridge.call('update_config', { cfg_dict: req.body?.config || {} }))
+  );
+  app.post(
+    '/api/reset',
+    handle((req) => bridge.call('reset_engine', { keep_config: Boolean(req.body?.keep_config) }))
+  );
+  app.post(
+    '/api/state/import',
+    handle((req) =>
+      bridge.call('import_state', {
+        state: req.body?.state,
+        audit_log_jsonl: req.body?.audit_log_jsonl ?? null,
+      })
+    )
+  );
+
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ ok: false, error: 'API endpoint not found.' });
+  });
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {

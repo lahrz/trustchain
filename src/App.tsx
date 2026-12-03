@@ -22,19 +22,6 @@ import type { CaseBundle, EngineMeta, SimulationResult } from './types/trustchai
 
 type WorkspaceTab = 'decisions' | 'simulation' | 'audit' | 'config';
 
-const PIPELINE_STEPS = [
-  'evidence',
-  'provenance',
-  'conflict detection',
-  'reasoning path',
-  'uncertainty',
-  'policy constraints',
-  'decision',
-  '(later) outcome',
-  'error attribution',
-  'learning (source reliability, model weights, confidence calibration)',
-];
-
 const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'decisions', label: 'Decisions', icon: Activity },
   { id: 'simulation', label: 'Simulation', icon: FlaskConical },
@@ -54,47 +41,33 @@ export default function App() {
   const [runningDemo, setRunningDemo] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const refreshMeta = useCallback(async () => {
-    const m = await api.getMeta();
-    setMeta(m);
+  const loadEngineWorkspace = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      localStorage.setItem('trustchain-cached-meta', JSON.stringify(m));
-    } catch {
-      // ignore storage limits
+      const m = await api.getMeta();
+      setMeta(m);
+      if (m.cases.length > 0) {
+        const latest = await api.getCase(m.cases[0].case_id);
+        setActiveBundle(latest);
+      } else {
+        setActiveBundle(null);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to connect to TrustChain engine');
+    } finally {
+      setLoading(false);
     }
-    return m;
   }, []);
 
   useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const m = await refreshMeta();
-        if (!active) return;
-        if (m.cases.length > 0) {
-          const latest = await api.getCase(m.cases[0].case_id);
-          if (active) setActiveBundle(latest);
-        }
-      } catch (err) {
-        try {
-          const cached = localStorage.getItem('trustchain-cached-meta');
-          if (cached && active) {
-            setMeta(JSON.parse(cached) as EngineMeta);
-          }
-        } catch {
-          // ignore
-        }
-        if (active) {
-          setError(err instanceof Error ? err.message : 'Unable to connect to TrustChain engine');
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [refreshMeta]);
+    try {
+      localStorage.removeItem('trustchain-cached-meta');
+    } catch {
+      // ignore storage errors
+    }
+    void loadEngineWorkspace();
+  }, [loadEngineWorkspace]);
 
   const handleCaseUpdate = (bundle: CaseBundle) => {
     setActiveBundle(bundle);
@@ -102,13 +75,24 @@ export default function App() {
       if (!prev) return prev;
       return {
         ...prev,
+        engine_version: bundle.engine_version ?? bundle.snapshot?.version ?? prev.engine_version,
         snapshot: bundle.snapshot ?? prev.snapshot,
         registry: bundle.registry ?? prev.registry,
         cases: bundle.cases ?? prev.cases,
         metrics: bundle.metrics ?? prev.metrics,
         log_entries: bundle.log_entries ?? prev.log_entries,
+        log_jsonl_lines: bundle.log_jsonl_lines ?? prev.log_jsonl_lines,
         log_verify: bundle.log_verify ?? prev.log_verify,
       };
+    });
+  };
+
+  const handleMetaUpdated = (nextMeta: EngineMeta) => {
+    setMeta(nextMeta);
+    setActiveBundle((prev) => {
+      if (!prev) return null;
+      const stillExists = nextMeta.cases.some((c) => c.case_id === prev.trace.case_id);
+      return stillExists ? prev : null;
     });
   };
 
@@ -212,16 +196,7 @@ export default function App() {
           {/* Desktop Sidebar */}
           <aside className="hidden lg:flex w-64 shrink-0 flex-col justify-between border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1321] p-5">
             <div className="space-y-6">
-              <div className="space-y-1.5">
-                <p className="text-xs font-medium text-slate-900 dark:text-slate-100">
-                  TrustChain AI - a self-auditing AI decision engine.
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Domain used for the reference implementation: small-business loan approval.
-                </p>
-              </div>
-
-              <div className="space-y-1 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <div className="space-y-1">
                 {NAV_ITEMS.map((item) => {
                   const Icon = item.icon;
                   const active = tab === item.id;
@@ -247,9 +222,19 @@ export default function App() {
                 <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs">
                   <div className="font-medium text-slate-700 dark:text-slate-300">Engine State</div>
                   <div className="flex justify-between font-mono tabular-nums text-slate-600 dark:text-slate-400">
-                    <span>model_version</span>
-                    <span className="text-slate-900 dark:text-slate-100">v{meta.snapshot.version}</span>
+                    <span>active_engine</span>
+                    <span className="text-slate-900 dark:text-slate-100">
+                      Model v{meta.engine_version ?? meta.snapshot.version}
+                    </span>
                   </div>
+                  {activeBundle && (
+                    <div className="flex justify-between font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                      <span>inspected_trace</span>
+                      <span className="text-slate-900 dark:text-slate-100">
+                        Model v{activeBundle.trace.model_version}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between font-mono tabular-nums text-slate-600 dark:text-slate-400">
                     <span>audited_cases</span>
                     <span className="text-slate-900 dark:text-slate-100">{meta.cases.length}</span>
@@ -286,36 +271,18 @@ export default function App() {
 
           {/* Main Content Viewport */}
           <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6">
-            {/* Pipeline Overview Banner */}
-            <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 text-balance">
-                  TrustChain AI - a self-auditing AI decision engine
-                </h1>
-                <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                  {meta?.trace_schema || 'trustchain.trace/1.0'} · Pure standard library Python 3.9+
-                </span>
-              </div>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-4xl">
-                Pipeline for every decision (all of it is written to a tamper-evident audit trail):
-              </p>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono text-teal-800 dark:text-teal-300">
-                {PIPELINE_STEPS.map((step, i) => (
-                  <React.Fragment key={step}>
-                    <span>{step}</span>
-                    {i < PIPELINE_STEPS.length - 1 && (
-                      <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">
-                        →
-                      </span>
-                    )}
-                  </React.Fragment>
-                ))}
-              </div>
-            </section>
-
             {error && (
-              <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-4 text-xs text-red-700 dark:text-red-300">
-                {error}
+              <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-4 text-xs text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-3">
+                <span>{error}</span>
+                {!meta && (
+                  <button
+                    type="button"
+                    onClick={() => void loadEngineWorkspace()}
+                    className="rounded-md border border-red-300 dark:border-red-800 px-3 py-1 font-medium hover:bg-red-100 dark:hover:bg-red-900/40 cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                )}
               </div>
             )}
 
@@ -363,7 +330,7 @@ export default function App() {
                     exit={{ opacity: 0, y: -4 }}
                     transition={{ duration: 0.16 }}
                   >
-                    <AuditLogView meta={meta} onMetaUpdated={setMeta} />
+                    <AuditLogView meta={meta} onMetaUpdated={handleMetaUpdated} />
                   </motion.div>
                 )}
 
@@ -375,7 +342,7 @@ export default function App() {
                     exit={{ opacity: 0, y: -4 }}
                     transition={{ duration: 0.16 }}
                   >
-                    <ConfigAndTestsView meta={meta} onMetaUpdated={setMeta} />
+                    <ConfigAndTestsView meta={meta} onMetaUpdated={handleMetaUpdated} />
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -416,10 +383,6 @@ export default function App() {
                       <X className="w-5 h-5" />
                     </button>
                   </div>
-
-                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Domain used for the reference implementation: small-business loan approval.
-                  </p>
 
                   <div className="space-y-1">
                     {NAV_ITEMS.map((item) => {

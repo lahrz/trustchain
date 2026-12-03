@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Play, RotateCcw, Save, XCircle } from 'lucide-react';
 import { motion } from 'motion/react';
 import { api } from '../api/client';
@@ -9,7 +9,36 @@ interface ConfigAndTestsViewProps {
   onMetaUpdated: (meta: EngineMeta) => void;
 }
 
-export const ConfigAndTestsView: React.FC<ConfigAndTestsViewProps> = ({ meta, onMetaUpdated }) => {
+function validateConfigClient(c: Config): string | null {
+  for (const [key, val] of Object.entries(c)) {
+    if (typeof val !== 'number' || !Number.isFinite(val)) {
+      return `Config.${key} must be a finite number.`;
+    }
+  }
+  if (!(0 <= c.deny_thr && c.deny_thr < c.p_lo_floor && c.p_lo_floor <= c.approve_thr && c.approve_thr <= 1)) {
+    return 'Thresholds must satisfy 0 <= deny_thr < p_lo_floor <= approve_thr <= 1.';
+  }
+  if (!(c.critical_conflict > 0 && c.critical_conflict <= 1)) {
+    return 'critical_conflict must be in (0, 1].';
+  }
+  if (c.halflife_days <= 0) return 'halflife_days must be > 0.';
+  if (c.z_interval <= 0) return 'z_interval must be > 0.';
+  if (c.max_amount_auto < 0) return 'max_amount_auto must be >= 0.';
+  if (!(c.default_reliability >= 0 && c.default_reliability <= 1)) return 'default_reliability must be in [0, 1].';
+  if (c.missing_var < 0) return 'missing_var must be >= 0.';
+  if (c.lr_weights < 0 || c.lr_calib < 0 || c.l2_to_prior < 0) {
+    return 'Learning rates and regularization must be >= 0.';
+  }
+  if (!(c.attribution_trigger >= 0 && c.attribution_trigger <= 1)) {
+    return 'attribution_trigger must be in [0, 1].';
+  }
+  return null;
+}
+
+export const ConfigAndTestsView: React.FC<ConfigAndTestsViewProps> = ({
+  meta,
+  onMetaUpdated,
+}) => {
   const [cfg, setCfg] = useState<Config>({ ...meta.config });
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -17,8 +46,20 @@ export const ConfigAndTestsView: React.FC<ConfigAndTestsViewProps> = ({ meta, on
   const [runningTests, setRunningTests] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    setCfg({ ...meta.config });
+  }, [meta.config]);
+
+  const activeEngineVer = meta.engine_version ?? meta.snapshot.version;
+
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
+    const validationErr = validateConfigClient(cfg);
+    if (validationErr) {
+      setError(validationErr);
+      setSavedNotice(null);
+      return;
+    }
     setSaving(true);
     setError(null);
     setSavedNotice(null);
@@ -26,7 +67,7 @@ export const ConfigAndTestsView: React.FC<ConfigAndTestsViewProps> = ({ meta, on
       await api.updateConfig(cfg);
       const updated = await api.getMeta();
       onMetaUpdated(updated);
-      setSavedNotice('Config updated on TrustChainEngine.');
+      setSavedNotice('Config validated and updated on TrustChainEngine.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update config');
     } finally {
@@ -126,10 +167,10 @@ export const ConfigAndTestsView: React.FC<ConfigAndTestsViewProps> = ({ meta, on
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
           <div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Engine Configuration (Config) · Model v{meta.snapshot.version}
+              Engine Configuration (Config) · Active Engine Model v{activeEngineVer}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Adjust thresholds, uncertainty parameters, and online learning rates.
+              Adjust validated decision boundaries (0 ≤ deny_thr &lt; p_lo_floor ≤ approve_thr ≤ 1), uncertainty, and learning rates.
             </p>
           </div>
           <div className="flex items-center gap-2">

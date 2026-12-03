@@ -1,14 +1,32 @@
 import React, { useMemo, useState } from 'react';
-import { Copy, Check, GitBranch, Code2, RotateCcw } from 'lucide-react';
+import {
+  Check,
+  Code2,
+  Copy,
+  GitBranch,
+  ListTree,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import { motion } from 'motion/react';
 import { api } from '../api/client';
-import type { GraphEdge, GraphNode } from '../types/trustchain';
+import type {
+  CaseAnalysis,
+  GraphEdge,
+  GraphNode,
+  OutcomeReport,
+  Trace,
+} from '../types/trustchain';
 
 interface EvidenceGraphViewProps {
   caseId: string;
   nodes: GraphNode[];
   edges: GraphEdge[];
   mermaid: string;
+  trace: Trace;
+  outcome?: OutcomeReport | null;
+  analysis?: CaseAnalysis;
   source?: 'engine' | 'sim';
 }
 
@@ -24,49 +42,42 @@ const NODE_COL: Record<GraphNode['type'], number> = {
 
 const NODE_STYLE: Record<
   GraphNode['type'],
-  { lightBg: string; darkBg: string; stroke: string; text: string }
+  { stroke: string; text: string; badgeClass: string }
 > = {
   SOURCE: {
-    lightBg: '#F1F5F9',
-    darkBg: '#1E293B',
     stroke: '#64748B',
     text: 'SOURCE',
+    badgeClass: 'text-slate-700 dark:text-slate-300',
   },
   OBSERVATION: {
-    lightBg: '#FFFFFF',
-    darkBg: '#0F172A',
     stroke: '#0D9488',
     text: 'OBSERVATION',
+    badgeClass: 'text-teal-700 dark:text-teal-400',
   },
   FEATURE: {
-    lightBg: '#F0FDFA',
-    darkBg: '#134E4A',
     stroke: '#0F766E',
     text: 'FEATURE',
+    badgeClass: 'text-teal-800 dark:text-teal-300',
   },
   MISSING: {
-    lightBg: '#FFFBEB',
-    darkBg: '#451A03',
     stroke: '#D97706',
     text: 'MISSING',
+    badgeClass: 'text-amber-700 dark:text-amber-400',
   },
   POLICY: {
-    lightBg: '#FEF2F2',
-    darkBg: '#450A0A',
     stroke: '#DC2626',
     text: 'POLICY',
+    badgeClass: 'text-red-700 dark:text-red-400',
   },
   DECISION: {
-    lightBg: '#ECFDF5',
-    darkBg: '#064E3B',
     stroke: '#16A34A',
     text: 'DECISION',
+    badgeClass: 'text-emerald-700 dark:text-emerald-400',
   },
   OUTCOME: {
-    lightBg: '#EFF6FF',
-    darkBg: '#172554',
     stroke: '#2563EB',
     text: 'OUTCOME',
+    badgeClass: 'text-blue-700 dark:text-blue-400',
   },
 };
 
@@ -76,10 +87,11 @@ function edgeStroke(rel: string): string {
     case 'RESULTED_IN':
       return '#16A34A';
     case 'CONTRADICTS':
-    case 'CONFLICTS_WITH':
     case 'BLAMED_FOR':
     case 'CONSTRAINS':
       return '#DC2626';
+    case 'CONFLICTS_WITH':
+      return '#D97706';
     case 'MISSING_FOR':
       return '#D97706';
     default:
@@ -92,12 +104,16 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
   nodes,
   edges,
   mermaid,
+  trace,
+  outcome,
+  analysis,
   source = 'engine',
 }) => {
-  const [viewMode, setViewMode] = useState<'graph' | 'mermaid'>('graph');
+  const [viewMode, setViewMode] = useState<'graph' | 'list' | 'mermaid'>('graph');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [upstreamIds, setUpstreamIds] = useState<string[]>([]);
   const [loadingUpstream, setLoadingUpstream] = useState(false);
+  const [zoom, setZoom] = useState(1);
   const [copied, setCopied] = useState(false);
 
   const layout = useMemo(() => {
@@ -110,16 +126,16 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
     cols[2].sort((a, b) => (typeOrder[a.type] ?? 9) - (typeOrder[b.type] ?? 9));
 
     const maxRows = Math.max(1, ...Object.values(cols).map((c) => c.length));
-    const nodeW = 190;
-    const nodeH = 44;
-    const colGap = 250;
-    const rowGap = 62;
-    const padX = 28;
-    const padY = 44;
+    const nodeW = 200;
+    const nodeH = 48;
+    const colGap = 265;
+    const rowGap = 66;
+    const padX = 48;
+    const padY = 48;
     const hasOutcome = cols[4].length > 0;
     const numCols = hasOutcome ? 5 : 4;
     const width = padX * 2 + (numCols - 1) * colGap + nodeW;
-    const height = Math.max(360, padY * 2 + maxRows * rowGap);
+    const height = Math.max(380, padY * 2 + maxRows * rowGap);
 
     const pos: Record<string, { x: number; y: number; node: GraphNode }> = {};
     for (let c = 0; c < numCols; c++) {
@@ -156,12 +172,153 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
     }
   };
 
+  // Highlight complete upstream provenance lineage AND direct downstream path from selected node
+  const downstreamIds = useMemo(() => {
+    if (!selectedId) return [];
+    const seen = new Set<string>();
+    const stack = [selectedId];
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      for (const e of edges) {
+        if (e.from === cur && e.rel !== 'PROVIDED_BY' && e.rel !== 'CONFLICTS_WITH' && !seen.has(e.to)) {
+          seen.add(e.to);
+          stack.push(e.to);
+        }
+        if (e.to === cur && e.rel === 'PROVIDED_BY' && !seen.has(e.from)) {
+          seen.add(e.from);
+          stack.push(e.from);
+        }
+      }
+    }
+    seen.delete(selectedId);
+    return Array.from(seen);
+  }, [selectedId, edges]);
+
   const activeSet = useMemo(() => {
     if (!selectedId) return null;
-    return new Set<string>([selectedId, ...upstreamIds]);
-  }, [selectedId, upstreamIds]);
+    return new Set<string>([selectedId, ...upstreamIds, ...downstreamIds]);
+  }, [selectedId, upstreamIds, downstreamIds]);
 
   const selectedNode = useMemo(() => nodes.find((n) => n.id === selectedId) || null, [nodes, selectedId]);
+
+  const selectedNodeDetails = useMemo(() => {
+    if (!selectedNode) return null;
+    const incomingEdges = edges.filter((e) => e.to === selectedNode.id);
+    const outgoingEdges = edges.filter((e) => e.from === selectedNode.id);
+
+    if (selectedNode.type === 'SOURCE') {
+      const srcName = selectedNode.id.replace(/^src:/, '');
+      const provObs = analysis?.provenance_observations.filter((o) => o.source === srcName) || [];
+      const firstProv = provObs[0];
+      const blamed = outcome?.error_attribution?.blamed_sources.includes(srcName) ?? false;
+      return {
+        title: `Source: ${srcName}`,
+        rows: [
+          { label: 'Base Reliability', value: selectedNode.reliability !== undefined ? selectedNode.reliability.toFixed(4) : '—' },
+          { label: 'Verification Tier', value: firstProv ? `${firstProv.verification_label} (${firstProv.verification_tier})` : '—' },
+          { label: 'Observations Provided', value: String(provObs.length || trace.evidence.observations.filter((o) => o.source === srcName).length) },
+          { label: 'Blamed in Outcome Attribution', value: blamed ? 'Yes (BLAMED_FOR)' : 'No' },
+        ],
+        note: firstProv?.verification_note || null,
+      };
+    }
+
+    if (selectedNode.type === 'OBSERVATION') {
+      const obsId = selectedNode.id.replace(/^obs:/, '');
+      const prov = analysis?.provenance_observations.find((o) => o.obs_id === obsId);
+      const obs = prov || trace.evidence.observations.find((o) => o.obs_id === obsId);
+      const conflictEdge = edges.find(
+        (e) => e.rel === 'CONFLICTS_WITH' && (e.from === selectedNode.id || e.to === selectedNode.id)
+      );
+      return {
+        title: `Observation ${obsId}: ${obs?.feature ?? selectedNode.feature}`,
+        rows: [
+          { label: 'Reported Value', value: String(obs?.value ?? selectedNode.value) },
+          { label: 'Source', value: obs?.source ?? '—' },
+          { label: 'Verification Tier', value: prov ? prov.verification_label : '—' },
+          { label: 'Observation Age', value: `${obs?.age_days ?? selectedNode.age_days ?? 0} days` },
+          { label: 'Freshness Decay', value: obs ? `${(obs.freshness * 100).toFixed(1)}% (halflife ${trace.config_snapshot.halflife_days}d)` : '—' },
+          { label: 'Base → Effective Reliability', value: obs ? `${obs.base_reliability.toFixed(3)} → ${obs.eff_reliability.toFixed(3)}` : '—' },
+          { label: 'Aggregation Weight Share', value: prov?.aggregation_weight_share !== null && prov?.aggregation_weight_share !== undefined ? `${(prov.aggregation_weight_share * 100).toFixed(1)}%` : 'Boolean / N/A' },
+          { label: 'Source Conflict', value: conflictEdge ? `CONFLICTS_WITH (severity ${conflictEdge.severity?.toFixed(2)})` : 'No conflict' },
+        ],
+        note: prov?.verification_note || null,
+      };
+    }
+
+    if (selectedNode.type === 'FEATURE') {
+      const featName = selectedNode.id.replace(/^feat:/, '');
+      const resolved = trace.evidence.resolved_features[featName];
+      const contrib = trace.evidence.contributions.find((c) => c.feature === featName);
+      return {
+        title: `Resolved Feature: ${featName}`,
+        rows: [
+          { label: 'Resolved Value', value: String(resolved?.value ?? selectedNode.value) },
+          { label: 'Resolution Method', value: resolved?.method ?? selectedNode.method ?? '—' },
+          { label: 'Combined Reliability', value: resolved ? resolved.reliability.toFixed(4) : '—' },
+          { label: 'Conflict Severity', value: resolved ? resolved.conflict_severity.toFixed(2) : '0.00' },
+          { label: 'Model Signal / Weight', value: contrib ? `signal=${contrib.signal >= 0 ? '+' : ''}${contrib.signal.toFixed(3)} · weight=${contrib.weight.toFixed(2)}` : 'Policy / Auxiliary feature' },
+          { label: 'Decision Contribution', value: contrib ? `${contrib.contribution >= 0 ? '+' : ''}${contrib.contribution.toFixed(4)} log-odds (${contrib.effect})` : 'Feeds policy layer only' },
+        ],
+        note: resolved?.derived_from ? `Derived from: ${resolved.derived_from.join(' / ')}` : null,
+      };
+    }
+
+    if (selectedNode.type === 'POLICY') {
+      const pid = selectedNode.id.replace(/^policy:/, '');
+      const pexp = analysis?.policy_explanations.find((p) => p.policy_id === pid);
+      const peval = trace.policy.evaluations.find((p) => p.policy_id === pid);
+      return {
+        title: `Policy ${pid}: ${peval?.name ?? selectedNode.label}`,
+        rows: [
+          { label: 'Effect', value: peval?.effect ?? '—' },
+          { label: 'Blocks Automated Denial', value: peval?.blocks_deny ? 'Yes' : 'No' },
+          { label: 'Overrode Model', value: pexp?.overrode_model ? `Yes (${trace.decision.model_action} → ${trace.decision.action})` : 'No' },
+          { label: 'Trigger Detail', value: peval?.detail ?? '—' },
+        ],
+        note: pexp?.explanation || null,
+      };
+    }
+
+    if (selectedNode.type === 'MISSING') {
+      const field = selectedNode.id.replace(/^missing:/, '');
+      const m = trace.missing_information.find((item) => item.field === field);
+      return {
+        title: `Missing Information: ${field}`,
+        rows: [
+          { label: 'Required Field', value: m?.required ? 'Yes (triggers P-007 if critical)' : 'Optional model feature' },
+          { label: 'Model Weight', value: m ? m.model_weight.toFixed(2) : '—' },
+          { label: 'Expected Logit Swing', value: m ? `±${m.expected_logit_swing.toFixed(3)}` : '—' },
+          { label: 'Variance Added to Interval', value: m ? m.variance_added.toFixed(4) : '—' },
+        ],
+        note: m?.note ? `Note: ${m.note}` : 'Missing evidence increases logit variance and widens the 80% uncertainty interval.',
+      };
+    }
+
+    if (selectedNode.type === 'DECISION') {
+      return {
+        title: `Decision: ${trace.decision.action}`,
+        rows: [
+          { label: 'Decided By', value: trace.decision.decided_by },
+          { label: 'Model Recommendation', value: `${trace.decision.model_action} (${trace.decision.reason})` },
+          { label: 'p(good) & 80% Interval', value: `${trace.uncertainty.p_good.toFixed(4)} [${trace.uncertainty.p_good_interval_80[0].toFixed(3)}, ${trace.uncertainty.p_good_interval_80[1].toFixed(3)}]` },
+          { label: 'Model Snapshot Version', value: `Model v${trace.model_version}` },
+        ],
+        note: `Connected to ${incomingEdges.length} evidence/policy inputs and ${outgoingEdges.length} downstream outcome edges.`,
+      };
+    }
+
+    return {
+      title: `Outcome: ${outcome?.actual_outcome ?? selectedNode.actual_outcome}`,
+      rows: [
+        { label: 'Classification', value: outcome?.classification ?? selectedNode.classification ?? '—' },
+        { label: 'Brier Score', value: String(outcome?.brier ?? selectedNode.brier ?? '—') },
+        { label: 'Primary Heuristic Cause', value: outcome?.error_attribution?.primary_cause ?? 'N/A' },
+        { label: 'Blamed Sources', value: outcome?.error_attribution?.blamed_sources.join(', ') || 'None' },
+      ],
+      note: outcome?.error_attribution?.recommended_remediation || null,
+    };
+  }, [selectedNode, edges, analysis, outcome, trace]);
 
   const copyMermaid = async () => {
     try {
@@ -177,20 +334,27 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-sm text-slate-600 dark:text-slate-300">
+        <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
           {selectedId ? (
             <span>
-              Provenance lineage for <span className="font-mono font-medium text-slate-900 dark:text-slate-100">{selectedId}</span>
+              Selected <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">{selectedId}</span>
               {' · '}
-              <span className="tabular-nums">{loadingUpstream ? 'Computing upstream...' : `${upstreamIds.length} upstream nodes`}</span>
+              <span className="tabular-nums">
+                {loadingUpstream
+                  ? 'Computing upstream...'
+                  : `${upstreamIds.length} upstream · ${downstreamIds.length} downstream`}
+              </span>
             </span>
           ) : (
-            <span>Click any node to highlight its directional provenance lineage via <span className="font-mono">graph.upstream()</span>.</span>
+            <span>
+              Click any node to trace provenance, reliability, conflicts, missing fields, and contribution to decision.
+            </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
           {selectedId && (
             <button
               type="button"
@@ -204,7 +368,31 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
               <span>Clear Selection</span>
             </button>
           )}
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+          {viewMode === 'graph' && (
+            <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.75, +(z - 0.15).toFixed(2)))}
+                aria-label="Zoom out graph"
+                className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-l-lg cursor-pointer"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <span className="px-2 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.15).toFixed(2)))}
+                aria-label="Zoom in graph"
+                className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-r-lg cursor-pointer"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 max-w-full overflow-x-auto">
             <button
               type="button"
               onClick={() => setViewMode('graph')}
@@ -219,6 +407,18 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setViewMode('list')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                viewMode === 'list'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <ListTree className="w-3.5 h-3.5" />
+              <span>Lineage View</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setViewMode('mermaid')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 viewMode === 'mermaid'
@@ -227,117 +427,222 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
               }`}
             >
               <Code2 className="w-3.5 h-3.5" />
-              <span>Mermaid (graph LR)</span>
+              <span>Mermaid</span>
             </button>
           </div>
         </div>
       </div>
 
-      {viewMode === 'graph' ? (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 overflow-x-auto">
-          <svg
-            viewBox={`0 0 ${layout.width} ${layout.height}`}
-            className="w-full min-w-[780px] h-auto select-none"
-            role="img"
-            aria-label="Evidence provenance graph"
-          >
-            {/* Column headers */}
-            {Array.from({ length: layout.numCols }).map((_, c) => (
-              <text
-                key={c}
-                x={layout.padX + c * layout.colGap + layout.nodeW / 2}
-                y={24}
-                textAnchor="middle"
-                className="fill-slate-400 dark:fill-slate-500 text-[10px] font-mono font-medium"
-              >
-                {colHeaders[c]}
-              </text>
-            ))}
+      {/* Edge Legend */}
+      {viewMode === 'graph' && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] font-mono text-slate-600 dark:text-slate-400">
+          <span><span className="text-emerald-600 dark:text-emerald-400 font-bold">───▶</span> SUPPORTS / RESULTED_IN</span>
+          <span><span className="text-red-600 dark:text-red-400 font-bold">- - ▶</span> CONTRADICTS / CONSTRAINS / BLAMED_FOR</span>
+          <span><span className="text-amber-600 dark:text-amber-400 font-bold">◀ - - ▶</span> CONFLICTS_WITH</span>
+          <span><span className="text-amber-600 dark:text-amber-400 font-bold">· · ▶</span> MISSING_FOR</span>
+          <span><span className="text-slate-500 font-bold">───▶</span> PROVIDED_BY / RESOLVES_INTO</span>
+        </div>
+      )}
 
-            {/* Edges */}
-            {edges.map((e, i) => {
-              const p1 = layout.pos[e.from];
-              const p2 = layout.pos[e.to];
-              if (!p1 || !p2) return null;
-              const x1 = p1.x + layout.nodeW;
-              const y1 = p1.y + layout.nodeH / 2;
-              const x2 = p2.x;
-              const y2 = p2.y + layout.nodeH / 2;
+      {viewMode === 'graph' && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 overflow-auto">
+          <div style={{ width: `${Math.max(100, zoom * 100)}%` }}>
+            <svg
+              viewBox={`0 0 ${layout.width} ${layout.height}`}
+              className="w-full min-w-[820px] h-auto select-none"
+              role="img"
+              aria-label="Evidence provenance graph"
+            >
+              <defs>
+                <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#64748B" />
+                </marker>
+                <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#16A34A" />
+                </marker>
+                <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#DC2626" />
+                </marker>
+                <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#D97706" />
+                </marker>
+              </defs>
 
-              // Same-column conflict edge curves to the left
-              const sameCol = Math.abs(p1.x - p2.x) < 10;
-              const pathD = sameCol
-                ? `M ${p1.x} ${y1} C ${p1.x - 42} ${y1}, ${p2.x - 42} ${y2}, ${p2.x} ${y2}`
-                : `M ${x1} ${y1} C ${x1 + 65} ${y1}, ${x2 - 65} ${y2}, ${x2} ${y2}`;
+              {/* Column headers */}
+              {Array.from({ length: layout.numCols }).map((_, c) => (
+                <text
+                  key={c}
+                  x={layout.padX + c * layout.colGap + layout.nodeW / 2}
+                  y={24}
+                  textAnchor="middle"
+                  className="fill-slate-500 dark:fill-slate-400 text-[10px] font-mono font-semibold"
+                >
+                  {colHeaders[c]}
+                </text>
+              ))}
 
-              const isHighlighted = !activeSet || (activeSet.has(e.from) && activeSet.has(e.to));
-              const dashed = e.rel === 'CONTRADICTS' || e.rel === 'CONFLICTS_WITH' || e.rel === 'MISSING_FOR' || e.rel === 'BLAMED_FOR';
+              {/* Edges */}
+              {edges.map((e, i) => {
+                const p1 = layout.pos[e.from];
+                const p2 = layout.pos[e.to];
+                if (!p1 || !p2) return null;
 
-              return (
-                <g key={`${e.from}-${e.to}-${e.rel}-${i}`} style={{ opacity: isHighlighted ? 1 : 0.14 }}>
-                  <path
-                    d={pathD}
-                    fill="none"
-                    stroke={edgeStroke(e.rel)}
-                    strokeWidth={isHighlighted && activeSet ? 2.2 : 1.5}
-                    strokeDasharray={dashed ? '5 4' : undefined}
-                  />
-                </g>
-              );
-            })}
+                const isConflict = e.rel === 'CONFLICTS_WITH';
+                const sameCol = Math.abs(p1.x - p2.x) < 10;
 
-            {/* Nodes */}
+                const x1 = sameCol ? p1.x : p1.x + layout.nodeW;
+                const y1 = p1.y + layout.nodeH / 2;
+                const x2 = sameCol ? p2.x : p2.x;
+                const y2 = p2.y + layout.nodeH / 2;
+
+                const pathD = sameCol
+                  ? `M ${x1} ${y1} C ${x1 - 46} ${y1}, ${x2 - 46} ${y2}, ${x2} ${y2}`
+                  : `M ${x1} ${y1} C ${x1 + 72} ${y1}, ${x2 - 72} ${y2}, ${x2} ${y2}`;
+
+                const midX = sameCol ? x1 - 36 : (x1 + x2) / 2;
+                const midY = (y1 + y2) / 2;
+
+                const touchesSelected = selectedId ? (e.from === selectedId || e.to === selectedId) : false;
+                const inLineage = !activeSet || (activeSet.has(e.from) && activeSet.has(e.to));
+                const showLabel = isConflict || e.rel === 'CONSTRAINS' || e.rel === 'BLAMED_FOR' || touchesSelected;
+
+                const dashed =
+                  e.rel === 'CONTRADICTS' ||
+                  isConflict ||
+                  e.rel === 'MISSING_FOR' ||
+                  e.rel === 'BLAMED_FOR';
+
+                const stroke = edgeStroke(e.rel);
+                const marker =
+                  stroke === '#16A34A'
+                    ? 'url(#arrow-green)'
+                    : stroke === '#DC2626'
+                      ? 'url(#arrow-red)'
+                      : stroke === '#D97706'
+                        ? 'url(#arrow-amber)'
+                        : 'url(#arrow-slate)';
+
+                const edgeText = isConflict
+                  ? `CONFLICT ${e.severity !== undefined ? e.severity.toFixed(2) : ''}`
+                  : e.weight !== undefined
+                    ? `${e.rel} (${e.weight >= 0 ? '+' : ''}${e.weight.toFixed(2)})`
+                    : e.rel;
+
+                return (
+                  <g key={`${e.from}-${e.to}-${e.rel}-${i}`} style={{ opacity: inLineage ? 1 : 0.14 }}>
+                    <path
+                      d={pathD}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth={isConflict ? 2.4 : touchesSelected ? 2.2 : 1.5}
+                      strokeDasharray={isConflict ? '6 3' : dashed ? '4 4' : undefined}
+                      markerEnd={marker}
+                      markerStart={isConflict ? marker : undefined}
+                    />
+                    {showLabel && (
+                      <text
+                        x={midX}
+                        y={midY - 5}
+                        textAnchor="middle"
+                        className="text-[9px] font-mono font-semibold fill-slate-700 dark:fill-slate-200 paint-order-stroke"
+                        style={{ stroke: 'var(--graph-label-halo, transparent)', strokeWidth: 3 }}
+                      >
+                        {edgeText}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Nodes */}
+              {nodes.map((n) => {
+                const box = layout.pos[n.id];
+                if (!box) return null;
+                const st = NODE_STYLE[n.type] || NODE_STYLE.FEATURE;
+                const isSelected = selectedId === n.id;
+                const isHighlighted = !activeSet || activeSet.has(n.id);
+                const label = n.label || n.id;
+                const truncated = label.length > 26 ? label.slice(0, 25) + '…' : label;
+                const isMissing = n.type === 'MISSING';
+
+                return (
+                  <motion.g
+                    key={n.id}
+                    onClick={() => handleSelectNode(n.id)}
+                    className="cursor-pointer"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: isHighlighted ? 1 : 0.22 }}
+                    transition={{ duration: 0.16 }}
+                  >
+                    <rect
+                      x={box.x}
+                      y={box.y}
+                      width={layout.nodeW}
+                      height={layout.nodeH}
+                      rx={8}
+                      className="fill-white dark:fill-slate-900 transition-colors"
+                      stroke={isSelected ? '#0D9488' : st.stroke}
+                      strokeWidth={isSelected ? 2.6 : 1.35}
+                      strokeDasharray={isMissing ? '5 3' : undefined}
+                    />
+                    <text
+                      x={box.x + 10}
+                      y={box.y + 17}
+                      className="fill-slate-500 dark:fill-slate-400 text-[9px] font-mono font-semibold"
+                    >
+                      {st.text}
+                    </text>
+                    <text
+                      x={box.x + 10}
+                      y={box.y + 34}
+                      className="fill-slate-900 dark:fill-slate-100 text-[11px] font-mono"
+                    >
+                      {truncated}
+                    </text>
+                  </motion.g>
+                );
+              })}
+            </svg>
+          </div>
+        </div>
+      )}
+
+      {viewMode === 'list' && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {nodes.map((n) => {
-              const box = layout.pos[n.id];
-              if (!box) return null;
               const st = NODE_STYLE[n.type] || NODE_STYLE.FEATURE;
               const isSelected = selectedId === n.id;
               const isHighlighted = !activeSet || activeSet.has(n.id);
-              const label = n.label || n.id;
-              const truncated = label.length > 26 ? label.slice(0, 25) + '…' : label;
-
               return (
-                <motion.g
+                <button
                   key={n.id}
+                  type="button"
                   onClick={() => handleSelectNode(n.id)}
-                  className="cursor-pointer"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: isHighlighted ? 1 : 0.22 }}
-                  transition={{ duration: 0.18 }}
+                  className={`text-left rounded-lg border p-3 transition-all cursor-pointer ${
+                    isSelected
+                      ? 'border-teal-600 dark:border-teal-400 bg-teal-50/60 dark:bg-teal-950/30'
+                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                  } ${isHighlighted ? 'opacity-100' : 'opacity-40'}`}
                 >
-                  <rect
-                    x={box.x}
-                    y={box.y}
-                    width={layout.nodeW}
-                    height={layout.nodeH}
-                    rx={8}
-                    className="fill-white dark:fill-slate-900 transition-colors"
-                    stroke={isSelected ? '#0D9488' : st.stroke}
-                    strokeWidth={isSelected ? 2.5 : 1.25}
-                  />
-                  <text
-                    x={box.x + 10}
-                    y={box.y + 16}
-                    className="fill-slate-400 dark:fill-slate-400 text-[9px] font-mono font-semibold"
-                  >
-                    {st.text}
-                  </text>
-                  <text
-                    x={box.x + 10}
-                    y={box.y + 32}
-                    className="fill-slate-900 dark:fill-slate-100 text-[11px] font-mono"
-                  >
-                    {truncated}
-                  </text>
-                </motion.g>
+                  <div className={`text-[10px] font-mono font-semibold ${st.badgeClass}`}>{st.text}</div>
+                  <div className="text-xs font-mono font-medium text-slate-900 dark:text-slate-100 mt-0.5 truncate">
+                    {n.label || n.id}
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 mt-0.5 truncate">{n.id}</div>
+                </button>
               );
             })}
-          </svg>
+          </div>
         </div>
-      ) : (
+      )}
+
+      {viewMode === 'mermaid' && (
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-100 p-4">
           <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-800">
-            <span className="text-xs font-mono text-slate-400">to_mermaid() · {nodes.length} nodes · {edges.length} edges</span>
+            <span className="text-xs font-mono text-slate-400">
+              to_mermaid() · {nodes.length} nodes · {edges.length} edges
+            </span>
             <button
               type="button"
               onClick={copyMermaid}
@@ -351,31 +656,79 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
         </div>
       )}
 
-      {selectedNode && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-4 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200 dark:border-slate-800">
-            <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-              {selectedNode.type} · {selectedNode.id}
+      {/* Rich Node Inspector */}
+      {selectedNode && selectedNodeDetails && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-4 text-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+            <div>
+              <span className="font-mono text-[11px] text-teal-700 dark:text-teal-400 font-semibold">
+                {selectedNode.type}
+              </span>
+              <span className="mx-2 text-slate-400">·</span>
+              <span className="font-semibold text-slate-900 dark:text-slate-100">{selectedNodeDetails.title}</span>
             </div>
-            <div className="text-slate-500 dark:text-slate-400 tabular-nums">
-              Upstream lineage count: {upstreamIds.length}
+            <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              {selectedNode.id}
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {selectedNodeDetails.rows.map((r) => (
+              <div key={r.label}>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">{r.label}</div>
+                <div className="font-mono font-medium text-slate-900 dark:text-slate-100 mt-0.5 break-words">
+                  {r.value}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {selectedNodeDetails.note && (
+            <p className="text-xs text-slate-600 dark:text-slate-300 pt-2 border-t border-slate-200 dark:border-slate-800">
+              {selectedNodeDetails.note}
+            </p>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800">
             <div>
-              <div className="font-medium text-slate-700 dark:text-slate-300 mb-1">Node Attributes</div>
-              <pre className="font-mono text-[11px] text-slate-600 dark:text-slate-300 overflow-x-auto">
-                {JSON.stringify(selectedNode, null, 2)}
-              </pre>
-            </div>
-            <div>
-              <div className="font-medium text-slate-700 dark:text-slate-300 mb-1">Upstream Provenance Nodes</div>
+              <div className="font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Upstream Provenance Lineage ({upstreamIds.length})
+              </div>
               {upstreamIds.length === 0 ? (
-                <div className="text-slate-500 dark:text-slate-400">Root node (no upstream nodes).</div>
+                <div className="text-slate-500 dark:text-slate-400">Root node (no upstream dependencies).</div>
               ) : (
-                <div className="flex flex-wrap gap-x-2 gap-y-1 font-mono text-[11px] text-teal-700 dark:text-teal-300">
+                <div className="flex flex-wrap gap-x-2.5 gap-y-1 font-mono text-[11px] text-teal-700 dark:text-teal-300">
                   {upstreamIds.map((u) => (
-                    <span key={u}>{u}</span>
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => handleSelectNode(u)}
+                      className="hover:underline cursor-pointer"
+                    >
+                      {u}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className="font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Downstream Impact Path ({downstreamIds.length})
+              </div>
+              {downstreamIds.length === 0 ? (
+                <div className="text-slate-500 dark:text-slate-400">Terminal node.</div>
+              ) : (
+                <div className="flex flex-wrap gap-x-2.5 gap-y-1 font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                  {downstreamIds.map((dId) => (
+                    <button
+                      key={dId}
+                      type="button"
+                      onClick={() => handleSelectNode(dId)}
+                      className="hover:underline cursor-pointer"
+                    >
+                      {dId}
+                    </button>
                   ))}
                 </div>
               )}

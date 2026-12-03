@@ -1,4 +1,4 @@
-const CACHE_NAME = 'trustchain-ai-v1';
+const CACHE_NAME = 'trustchain-ai-v2';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -32,11 +32,27 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(
       fetch(req).catch(() =>
-        new Response(JSON.stringify({ error: 'Offline: cached UI active, Python engine unavailable.' }), {
+        new Response(JSON.stringify({ ok: false, error: 'Offline: cached UI active, Python engine unavailable.' }), {
           status: 503,
           headers: { 'Content-Type': 'application/json' },
         })
       )
+    );
+    return;
+  }
+
+  // Network-first for HTML navigations so newly rebuilt bundles load immediately
+  if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.status === 200 && url.origin === self.location.origin) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req).then((c) => c || caches.match('/index.html')))
     );
     return;
   }

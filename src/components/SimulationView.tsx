@@ -69,6 +69,7 @@ export const SimulationView: React.FC<SimulationViewProps> = ({ result, onResult
   }, [result, caseFilter, searchText]);
 
   const diagramPoints = result?.last_quarter.reliability_diagram || [];
+  const diagnostics = result?.diagnostics;
 
   return (
     <div className="space-y-6">
@@ -417,6 +418,101 @@ export const SimulationView: React.FC<SimulationViewProps> = ({ result, onResult
             </div>
           </div>
 
+          {/* Empirical Escalation & Threshold Sensitivity Diagnostics */}
+          {diagnostics && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Escalation Drivers &amp; Threshold Sensitivity Analysis
+                </h3>
+                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  oracle_bayes_ceiling={diagnostics.oracle_bayes_ceiling} · model_p05_acc={diagnostics.model_p05_accuracy} · mean_true_p={diagnostics.mean_true_p_good}
+                </span>
+              </div>
+
+              <ul className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                {diagnostics.findings.map((line, i) => (
+                  <li key={i} className="flex gap-2">
+                    <span className="font-mono text-teal-700 dark:text-teal-400 shrink-0">[{i + 1}]</span>
+                    <span>{line}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
+                <div className="space-y-2">
+                  <div className="font-medium text-slate-600 dark:text-slate-400">
+                    Policy-gate escalations ({Object.values(diagnostics.policy_gate_escalations).reduce((a, b) => a + b, 0)})
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800/70 font-mono tabular-nums">
+                    {Object.entries(diagnostics.policy_gate_escalations).map(([gate, count]) => (
+                      <div key={gate} className="py-1.5 flex justify-between text-slate-800 dark:text-slate-200">
+                        <span>{gate}</span>
+                        <span className="font-semibold">{count}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="font-medium text-slate-600 dark:text-slate-400">
+                    Model decision breakdown (non-gated)
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800/70 font-mono tabular-nums">
+                    {Object.entries(diagnostics.model_decision_breakdown).map(([reason, count]) => (
+                      <div key={reason} className="py-1.5 flex justify-between gap-3 text-slate-800 dark:text-slate-200">
+                        <span className="truncate">{reason}</span>
+                        <span className="font-semibold shrink-0">{count}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Counterfactual Threshold &amp; Policy Trade-offs (evaluated across all {result.n} traces)
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-mono">
+                        <th className="py-2 pr-3 font-medium">regime</th>
+                        <th className="py-2 px-2 font-medium text-right">approve_thr / p_lo</th>
+                        <th className="py-2 px-2 font-medium text-right">approvals</th>
+                        <th className="py-2 px-2 font-medium text-right">default | APPROVE</th>
+                        <th className="py-2 px-2 font-medium text-right">false deny rate</th>
+                        <th className="py-2 pl-2 font-medium text-right">escalation rate</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 font-mono tabular-nums">
+                      {diagnostics.counterfactual_threshold_tradeoffs.map((row) => (
+                        <tr key={row.regime}>
+                          <td className="py-2 pr-3 font-sans text-slate-800 dark:text-slate-200">{row.regime}</td>
+                          <td className="py-2 px-2 text-right text-slate-600 dark:text-slate-400">
+                            {row.approve_thr.toFixed(2)} / {row.p_lo_floor.toFixed(2)}
+                          </td>
+                          <td className="py-2 px-2 text-right font-semibold text-slate-900 dark:text-slate-100">
+                            {row.approvals} ({(row.approval_rate * 100).toFixed(1)}%)
+                          </td>
+                          <td className="py-2 px-2 text-right text-amber-700 dark:text-amber-400">
+                            {row.approve_default_rate !== null ? row.approve_default_rate.toFixed(4) : '—'}
+                          </td>
+                          <td className="py-2 px-2 text-right text-slate-600 dark:text-slate-400">
+                            {row.false_deny_rate !== null ? row.false_deny_rate.toFixed(4) : '—'}
+                          </td>
+                          <td className="py-2 pl-2 text-right text-slate-700 dark:text-slate-300">
+                            {(row.escalation_rate * 100).toFixed(1)}%
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Simulated Cases Explorer */}
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
@@ -522,7 +618,13 @@ export const SimulationView: React.FC<SimulationViewProps> = ({ result, onResult
               {loadingCase || !selectedSimCase ? (
                 <div className="py-12 text-center text-xs text-slate-500">Loading simulated case...</div>
               ) : (
-                <TraceInspector bundle={selectedSimCase} readOnlyOutcome graphSource="sim" />
+                <TraceInspector
+                  key={selectedSimCase.trace.trace_id}
+                  bundle={selectedSimCase}
+                  engineVersion={result?.final.version}
+                  readOnlyOutcome
+                  graphSource="sim"
+                />
               )}
             </motion.div>
           </motion.div>

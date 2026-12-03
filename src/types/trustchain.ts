@@ -26,6 +26,93 @@ export interface EnrichedObservation extends ObservationInput {
   eff_reliability: number;
 }
 
+export type VerificationTier =
+  | 'INDEPENDENTLY_VERIFIED'
+  | 'EXTERNAL_ESTIMATE'
+  | 'SELF_REPORTED_CLAIM'
+  | 'UNVERIFIED_SOURCE';
+
+export interface ProvenanceObservation extends EnrichedObservation {
+  verification_tier: VerificationTier;
+  verification_label: string;
+  verification_note: string;
+  aggregation_weight_share: number | null;
+  stale_penalty: number;
+}
+
+export interface PolicyExplanation extends PolicyEvaluation {
+  threshold_rule: string;
+  explanation: string;
+  overrode_model: boolean;
+}
+
+export interface ConflictDetail {
+  type: 'SOURCE_DISAGREEMENT' | 'SIGNAL_TENSION';
+  feature?: string;
+  severity: number;
+  spread?: number;
+  tolerance_scale?: number;
+  resolution?: string;
+  resolved_value?: number | boolean;
+  higher_weight_source?: string | null;
+  weight_explanation?: string;
+  observations?: Array<{
+    obs_id: string;
+    source: string;
+    value: number | boolean;
+    eff_reliability: number;
+    weight_share: number;
+    verification_tier: VerificationTier;
+    verification_label: string;
+  }>;
+  supporting_weight?: number;
+  opposing_weight?: number;
+  strongest_for?: string[];
+  strongest_against?: string[];
+  note?: string;
+}
+
+export interface ConfidenceBreakdown {
+  predictive_probability: number;
+  uncertainty_interval_80: [number, number];
+  interval_width: number;
+  model_leans: 'good' | 'bad';
+  model_outcome_confidence: number;
+  decision_certainty: number;
+  decision_certainty_kind: 'POLICY_RULE_ENFORCEMENT' | 'MODEL_ACTION_PROBABILITY' | 'UNCERTAINTY_BAND_ESCALATION';
+  decision_certainty_note: string;
+  evidence_completeness: number;
+}
+
+export interface ContributionReconciliation {
+  prior_bias: number;
+  positive_sum: number;
+  negative_sum: number;
+  reconstructed_raw_logit: number;
+  raw_logit: number;
+  shrink: number;
+  shrunk_logit: number;
+  cal_a: number;
+  cal_b: number;
+  calibrated_logit: number;
+  p_good: number;
+}
+
+export interface CaseAnalysis {
+  authoritative_engine_version: number;
+  trace_model_version: number;
+  is_historical_model: boolean;
+  policy_explanations: PolicyExplanation[];
+  confidence_breakdown: ConfidenceBreakdown;
+  provenance_observations: ProvenanceObservation[];
+  conflict_details: ConflictDetail[];
+  reconciliation: ContributionReconciliation;
+  metrics_delta?: {
+    before: MetricsSummary;
+    after: MetricsSummary;
+  } | null;
+}
+
 export interface ResolvedFeature {
   feature: string;
   value: number | boolean;
@@ -306,7 +393,32 @@ export interface MetricsSummary {
   }>;
 }
 
+export interface RestoreReport {
+  mode: 'COMPLETE_BACKUP' | 'PARTIAL_ENGINE_STATE_ONLY';
+  audit_log_restored: boolean;
+  audit_log_verified: boolean | null;
+  audit_entries_count: number;
+  traces_restored: number;
+  outcomes_restored: number;
+  restored_engine_version: number;
+  historical_trace_versions: Record<string, number>;
+  warnings: string[];
+}
+
+export interface CompleteBackup {
+  backup_format: 'trustchain.backup.v1';
+  exported_at: string;
+  authoritative_engine_version: number;
+  audit_log_included: boolean;
+  audit_entries_count: number;
+  audit_log_verified: boolean;
+  engine_state: Record<string, unknown>;
+  audit_log: AuditEntry[];
+  audit_log_jsonl?: string;
+}
+
 export interface EngineMeta {
+  engine_version: number;
   trace_schema: string;
   specs: Record<string, FeatureSpec>;
   model_features: string[];
@@ -323,20 +435,52 @@ export interface EngineMeta {
   cases: CaseSummary[];
   metrics: MetricsSummary;
   log_entries: AuditEntry[];
+  log_jsonl_lines?: string[];
   log_verify: LogVerifyResult;
+  restore_report?: RestoreReport;
 }
 
 export interface CaseBundle {
+  engine_version: number;
   trace: Trace;
   outcome: OutcomeReport | null;
   card: string;
   mermaid: string;
+  analysis: CaseAnalysis;
   snapshot?: ModelSnapshot;
   registry?: { strength: number; ab: Record<string, [number, number]> };
   cases?: CaseSummary[];
   metrics?: MetricsSummary;
   log_entries?: AuditEntry[];
+  log_jsonl_lines?: string[];
   log_verify?: LogVerifyResult;
+}
+
+export interface ThresholdTradeoff {
+  regime: string;
+  approve_thr: number;
+  p_lo_floor: number;
+  critical_conflict: number;
+  approvals: number;
+  approval_rate: number;
+  approve_default_rate: number | null;
+  denies: number;
+  false_deny_rate: number | null;
+  escalations: number;
+  escalation_rate: number;
+}
+
+export interface SimulationDiagnostics {
+  oracle_bayes_ceiling: number;
+  mean_true_p_good: number;
+  model_p05_accuracy: number;
+  escalated_total: number;
+  escalated_true_good_rate: number | null;
+  policy_gate_escalations: Record<string, number>;
+  model_decision_breakdown: Record<string, number>;
+  decided_by_counts: Record<string, number>;
+  counterfactual_threshold_tradeoffs: ThresholdTradeoff[];
+  findings: string[];
 }
 
 export interface SimulationResult {
@@ -376,6 +520,7 @@ export interface SimulationResult {
     primary_cause: string | null;
   }>;
   log_entries_preview: AuditEntry[];
+  diagnostics?: SimulationDiagnostics;
 }
 
 export interface SelfTestResult {

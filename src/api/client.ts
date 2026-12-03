@@ -1,6 +1,7 @@
 import type {
   AuditEntry,
   CaseBundle,
+  CompleteBackup,
   Config,
   EngineMeta,
   LogVerifyResult,
@@ -10,10 +11,17 @@ import type {
 } from '../types/trustchain';
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const { headers: customHeaders, ...rest } = options || {};
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(customHeaders as Record<string, string> | undefined),
+  };
+
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
+    ...rest,
+    headers,
   });
+
   const json = (await res.json()) as { ok?: boolean; data?: T; error?: string };
   if (!res.ok || !json.ok) {
     throw new Error(json.error || `Request failed (${res.status})`);
@@ -91,11 +99,18 @@ export const api = {
     }),
 
   exportState: () =>
-    request<{ state: Record<string, unknown>; audit_log_jsonl: string }>('/api/state/export'),
+    request<{
+      state: Record<string, unknown>;
+      audit_log_jsonl: string;
+      complete_backup: CompleteBackup;
+    }>('/api/state/export'),
 
-  importState: (state: Record<string, unknown>) =>
+  importState: (state: Record<string, unknown>, auditLogJsonl?: string | null) =>
     request<EngineMeta>('/api/state/import', {
       method: 'POST',
-      body: JSON.stringify({ state }),
+      body: JSON.stringify({
+        state,
+        ...(auditLogJsonl ? { audit_log_jsonl: auditLogJsonl } : {}),
+      }),
     }),
 };

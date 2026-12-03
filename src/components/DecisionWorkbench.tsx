@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Eye,
   EyeOff,
   Play,
   Plus,
+  Search,
   Shuffle,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { api } from '../api/client';
@@ -56,8 +58,34 @@ export const DecisionWorkbench: React.FC<DecisionWorkbenchProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showBuilder, setShowBuilder] = useState<boolean>(!activeBundle);
+  const [caseSearch, setCaseSearch] = useState<string>('');
 
   const featureNames = Object.keys(meta.specs);
+
+  const filteredCases = useMemo(() => {
+    const tokens = caseSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return meta.cases;
+    return meta.cases.filter((c) => {
+      const summaryText = [
+        c.case_id,
+        c.trace_id,
+        c.action,
+        c.model_action,
+        c.decided_by,
+        `p=${c.p_good.toFixed(2)}`,
+        `v${c.model_version}`,
+        c.has_outcome ? c.outcome?.actual_outcome ?? '' : 'pending',
+        c.outcome?.classification ?? '',
+        c.outcome?.notes ?? '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      return tokens.every((tok) => summaryText.includes(tok));
+    });
+  }, [meta.cases, caseSearch]);
+
+  const activeCaseId = activeBundle?.trace.case_id || '';
+  const activeInFiltered = filteredCases.some((c) => c.case_id === activeCaseId);
 
   const loadPreset = (preset: 'demo' | 'clean' | 'sanctions' | 'missing_kyc' | 'amount_limit') => {
     setWorldTruth(null);
@@ -120,6 +148,10 @@ export const DecisionWorkbench: React.FC<DecisionWorkbenchProps> = ({
     try {
       const bundle = await api.runDemoCase('DEMO-001');
       onCaseUpdate(bundle);
+      const nextIds = Array.from(new Set([...existingIds, bundle.trace.case_id]));
+      if (nextIds.includes(caseId)) {
+        setCaseId(nextCaseId(nextIds, 'CASE'));
+      }
       setShowBuilder(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to run DEMO-001');
@@ -128,14 +160,46 @@ export const DecisionWorkbench: React.FC<DecisionWorkbenchProps> = ({
     }
   };
 
+  const activeEngineVer = meta.engine_version ?? meta.snapshot.version;
+
   const handleDecide = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedId = caseId.trim();
+    if (!trimmedId) {
+      setError('case_id must be a non-empty string.');
+      return;
+    }
+    if (observations.length === 0) {
+      setError('Add at least one observation before evaluating.');
+      return;
+    }
+    for (let i = 0; i < observations.length; i += 1) {
+      const obs = observations[i];
+      if (!obs.source?.trim()) {
+        setError(`Observation #${i + 1} must specify a source.`);
+        return;
+      }
+      const spec = meta.specs[obs.feature];
+      if (spec?.kind !== 'bool') {
+        const num = Number(obs.value);
+        if (!Number.isFinite(num) || num < 0) {
+          setError(`Observation ${obs.obs_id || `#${i + 1}`} (${obs.feature}) must be a finite non-negative number.`);
+          return;
+        }
+      }
+      const age = Number(obs.age_days ?? 0);
+      if (!Number.isFinite(age) || age < 0) {
+        setError(`Observation ${obs.obs_id || `#${i + 1}`} age_days must be >= 0.`);
+        return;
+      }
+    }
+
     setSubmitting(true);
     setError(null);
     try {
-      const bundle = await api.decide(caseId, observations, { product, channel });
+      const bundle = await api.decide(trimmedId, observations, { product, channel });
       onCaseUpdate(bundle);
-      setCaseId(nextCaseId([...existingIds, caseId], 'CASE'));
+      setCaseId(nextCaseId([...existingIds, trimmedId], 'CASE'));
       setShowBuilder(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Decision evaluation failed');
@@ -214,22 +278,57 @@ export const DecisionWorkbench: React.FC<DecisionWorkbenchProps> = ({
         </div>
 
         {meta.cases.length > 0 && (
-          <div className="flex items-center gap-2 text-xs">
-            <label htmlFor="case-select" className="text-slate-500 dark:text-slate-400 whitespace-nowrap">
-              Audited Cases ({meta.cases.length}):
+          <div className="flex flex-wrap items-center gap-2 text-xs min-w-0 max-w-full">
+            <label htmlFor="case-search" className="text-slate-500 dark:text-slate-400 whitespace-nowrap">
+              Audited Cases ({caseSearch.trim() ? `${filteredCases.length}/${meta.cases.length}` : meta.cases.length}):
             </label>
+            <div className="relative w-full sm:w-52">
+              <Search className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                id="case-search"
+                type="text"
+                value={caseSearch}
+                onChange={(e) => setCaseSearch(e.target.value)}
+                placeholder="Search ID, action, outcome..."
+                aria-label="Filter audited cases by ID or summary"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+              {caseSearch && (
+                <button
+                  type="button"
+                  onClick={() => setCaseSearch('')}
+                  aria-label="Clear case search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
             <select
               id="case-select"
-              value={activeBundle?.trace.case_id || ''}
+              aria-label="Select audited case"
+              value={activeInFiltered ? activeCaseId : ''}
               onChange={(e) => e.target.value && onSelectCaseId(e.target.value)}
-              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
+              disabled={filteredCases.length === 0}
+              className="w-full sm:w-auto max-w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500 disabled:opacity-60"
             >
-              {meta.cases.map((c) => (
-                <option key={c.case_id} value={c.case_id}>
-                  {c.case_id} · {c.action} (p={c.p_good.toFixed(2)})
-                  {c.has_outcome ? ` · ${c.outcome?.classification}` : ''}
-                </option>
-              ))}
+              {filteredCases.length === 0 ? (
+                <option value="">No matching cases</option>
+              ) : (
+                <>
+                  {!activeInFiltered && (
+                    <option value="" disabled>
+                      Select matching case ({filteredCases.length})...
+                    </option>
+                  )}
+                  {filteredCases.map((c) => (
+                    <option key={c.case_id} value={c.case_id}>
+                      {c.case_id} · {c.action} (p={c.p_good.toFixed(2)}, v{c.model_version})
+                      {c.has_outcome ? ` · ${c.outcome?.classification}` : ''}
+                    </option>
+                  ))}
+                </>
+              )}
             </select>
           </div>
         )}
@@ -249,10 +348,10 @@ export const DecisionWorkbench: React.FC<DecisionWorkbenchProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
               <div>
                 <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                  Case Evidence Builder
+                  Case Evidence Builder · Active Model v{activeEngineVer}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Configure observations across multiple provenance sources and run deterministic evaluation.
+                  Configure observations across multiple provenance sources and evaluate using active Model v{activeEngineVer}.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -483,7 +582,9 @@ export const DecisionWorkbench: React.FC<DecisionWorkbenchProps> = ({
       {/* Active Case Trace or Empty State */}
       {activeBundle ? (
         <TraceInspector
+          key={activeBundle.trace.trace_id}
           bundle={activeBundle}
+          engineVersion={activeEngineVer}
           onOutcomeRecorded={(updated) => onCaseUpdate(updated)}
         />
       ) : (
