@@ -1,0 +1,48 @@
+{
+  "metrics_deltas": {},
+  "model_registry": [
+    {
+      "version": 1,
+      "created_at": "2026-12-03T16:52:31.300+00:00",
+      "update_reason": "Initial prior model & source beliefs",
+      "trigger_case_id": null,
+      "trigger_outcome": null,
+      "config_snapshot": {
+        "approve_thr": 0.62,
+        "p_lo_floor": 0.5,
+        "deny_thr": 0.38,
+        "z_interval": 1.2816,
+        "halflife_days": 90.0,
+        "default_reliability": 0.5,
+        "missing_var": 0.35,
+        "max_amount_auto": 250000.0,
+        "critical_conflict": 0.6,
+        "lr_weights": 0.1,
+        "lr_calib": 0.015,
+        "l2_to_prior": 0.0005,
+        "attribution_trigger": 0.6
+      },
+      "weights": {
+        "credit_score": 1.6,
+        "debt_ratio": 1.3,
+        "income_monthly": 1.0,
+        "employment_years": 0.7,
+        "prior_defaults": 1.5,
+        "collateral_ratio": 0.8
+      },
+      "bias": 0.6,
+      "cal_a": 1.0,
+      "cal_b": 0.0,
+      "source_reliability": {
+        "credit_bureau": 0.92,
+        "bank_statements": 0.88,
+        "kyc_provider": 0.95,
+        "applicant_self_report": 0.62,
+        "third_party_scorer": 0.78
+      },
+      "portfolio_metrics": {
+        "n": 0
+      }
+    }
+  ]
+}

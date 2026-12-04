@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "python3 -m unittest -v public/assets/aistudio/trustchain_proj_d400663e.py && python3 -m unittest -v tests/trustchain_regression.py && node --test tests/api_auth.test.mjs"
+    "test": "python3 -m unittest -v public/assets/aistudio/trustchain_proj_d400663e.py && python3 -m unittest -v tests/trustchain_regression.py && python3 -m unittest -v tests/test_validation_lab.py && node --test tests/api_auth.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

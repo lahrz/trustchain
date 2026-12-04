@@ -4,7 +4,9 @@ import {
   CheckCircle2,
   Download,
   FileCode2,
+  FileText,
   GitBranch,
+  GitCompare,
   History,
   ListChecks,
   RefreshCw,
@@ -13,7 +15,6 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
 import { api } from '../api/client';
 import type {
   CaseBundle,
@@ -23,6 +24,7 @@ import type {
   VerificationTier,
 } from '../types/trustchain';
 import { EvidenceGraphView } from './EvidenceGraphView';
+import { TraceCounterfactualsPanel } from './TraceCounterfactualsPanel';
 
 interface TraceInspectorProps {
   bundle: CaseBundle;
@@ -79,7 +81,7 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
   graphSource = 'engine',
 }) => {
   const { trace, outcome, card, mermaid, analysis } = bundle;
-  const [tab, setTab] = useState<'overview' | 'reasoning' | 'graph' | 'raw'>('overview');
+  const [tab, setTab] = useState<'overview' | 'whatif' | 'reasoning' | 'graph' | 'raw'>('overview');
   const [opFilter, setOpFilter] = useState<string>('ALL');
   const [replayState, setReplayState] = useState<{
     loading: boolean;
@@ -90,6 +92,13 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
   const [outcomeNotes, setOutcomeNotes] = useState('defaulted at month 7');
   const [submittingOutcome, setSubmittingOutcome] = useState(false);
   const [outcomeError, setOutcomeError] = useState<string | null>(null);
+  const [outcomeBanner, setOutcomeBanner] = useState<{
+    caseId: string;
+    actualOutcome: string;
+    classification: string;
+    newModelVersion: number;
+    brier: number;
+  } | null>(null);
 
   const d = trace.decision;
   const u = trace.uncertainty;
@@ -208,8 +217,18 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
     if (outcome || submittingOutcome) return;
     setSubmittingOutcome(true);
     setOutcomeError(null);
+    setOutcomeBanner(null);
     try {
       const updated = await api.recordOutcome(trace.case_id, actualGood, outcomeNotes);
+      if (updated.outcome) {
+        setOutcomeBanner({
+          caseId: updated.outcome.case_id,
+          actualOutcome: updated.outcome.actual_outcome,
+          classification: updated.outcome.classification,
+          newModelVersion: updated.outcome.learning_update.new_model_version,
+          brier: updated.outcome.brier,
+        });
+      }
       onOutcomeRecorded?.(updated);
     } catch (err) {
       setOutcomeError(err instanceof Error ? err.message : 'Failed to record outcome');
@@ -231,14 +250,66 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
   const pLo = confBreakdown.uncertainty_interval_80[0];
   const pHi = confBreakdown.uncertainty_interval_80[1];
 
+  const exportShareableMarkdown = () => {
+    const eq = analysis?.evidence_quality;
+    const lines = [
+      `# TrustChain AI — Case Accountability Report (${trace.case_id})`,
+      '',
+      `- **Trace ID**: \`${trace.trace_id}\``,
+      `- **Timestamp**: ${trace.created_at}`,
+      `- **Decided With**: Model v${trace.model_version} (Active Engine: Model v${activeEngineVer})`,
+      `- **Stage 1 Model Recommendation**: ${d.model_action} (p_good=${u.p_good.toFixed(4)}, ${d.reason})`,
+      `- **Stage 2 Final Decision**: **${d.action}** (decided_by=${d.decided_by})`,
+      `- **80% Uncertainty Interval**: [${pLo.toFixed(4)}, ${pHi.toFixed(4)}] (width=${confBreakdown.interval_width.toFixed(3)})`,
+      `- **Evidence Completeness**: ${(confBreakdown.evidence_completeness * 100).toFixed(0)}%`,
+      `- **Replay Digest**: \`${trace.replay_digest}\``,
+      '',
+      '## Evidence Contributions (Log-Odds)',
+      ...sortedContribs.map(
+        (cItem) =>
+          `- **${cItem.feature}**=${cItem.value}: ${cItem.contribution >= 0 ? '+' : ''}${cItem.contribution.toFixed(4)} (${cItem.effect}, sources: ${cItem.sources.join(', ')})`
+      ),
+      '',
+      '## Evidence Quality Intelligence',
+      eq
+        ? `- Raw=${eq.raw_observation_count}, Deduplicated=${eq.deduplicated_observation_count}, Collapsed Duplicates=${eq.correlated_duplicates_collapsed}, Trusted=${eq.counts.trusted}, Discounted=${eq.counts.discounted}, Flagged=${eq.counts.flagged}`
+        : '- Provenance details included in JSON export.',
+      '',
+      '## Binding / Fired Policies',
+      ...policyList
+        .filter((p) => p.triggered)
+        .map((p) => `- **${p.policy_id} (${p.name})** → ${p.effect}: ${p.explanation}`),
+      ...(policyList.every((p) => !p.triggered) ? ['- None (all compliance gates cleared).'] : []),
+      '',
+      '## Outcome Feedback',
+      outcome
+        ? `- **Outcome**: ${outcome.actual_outcome} (${outcome.classification}, Brier=${outcome.brier}) → Next Engine Model v${outcome.learning_update.new_model_version}`
+        : '- Pending ground-truth outcome.',
+      '',
+      '_Generated without operational secrets or server credentials._',
+    ];
+    downloadFile(`trustchain_report_${trace.case_id}.md`, lines.join('\n'), 'text/markdown');
+  };
+
+  const pipelineSteps = [
+    { id: 1, name: '1. Ingest', detail: `${trace.inputs.observations.length} obs` },
+    { id: 2, name: '2. Freshness', detail: `${analysis?.evidence_quality ? `${(analysis.evidence_quality.mean_freshness * 100).toFixed(0)}%` : `${trace.config_snapshot.halflife_days}d`}` },
+    { id: 3, name: '3. Dedup', detail: `${analysis?.evidence_quality ? `${analysis.evidence_quality.deduplicated_observation_count}/${analysis.evidence_quality.raw_observation_count}` : 'ok'}` },
+    { id: 4, name: '4. Resolve', detail: `${Object.keys(trace.evidence.resolved_features).length} feats` },
+    { id: 5, name: '5. Uncertainty', detail: `[${pLo.toFixed(2)},${pHi.toFixed(2)}]` },
+    { id: 6, name: '6. Calibrate', detail: `p=${u.p_good.toFixed(2)}` },
+    { id: 7, name: '7. Policy', detail: `${policyList.filter((p) => p.triggered).length} fired` },
+    { id: 8, name: '8. Decision', detail: d.action },
+    { id: 9, name: '9. Audit Log', detail: 'SHA-256' },
+    { id: 10, name: '10. Learning', detail: outcome ? outcome.actual_outcome : 'pending' },
+    { id: 11, name: '11. Registry', detail: `v${trace.model_version}` },
+  ];
+
   return (
     <div className="space-y-6">
       {/* Decision Summary Header */}
-      <motion.section
+      <section
         key={trace.trace_id}
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
         className={`rounded-xl border ${sty.border} ${sty.bg} p-5`}
       >
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -320,6 +391,14 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
             )}
             <button
               type="button"
+              onClick={exportShareableMarkdown}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Shareable Report</span>
+            </button>
+            <button
+              type="button"
               onClick={() =>
                 downloadFile(
                   `trace_${trace.case_id}.json`,
@@ -341,6 +420,23 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
               <Download className="w-3.5 h-3.5" />
               <span>Export Trace JSON</span>
             </button>
+          </div>
+        </div>
+
+        {/* 11-Step Signature Accountability Pipeline Strip */}
+        <div className="mt-4 pt-3 border-t border-slate-200/80 dark:border-slate-800/80 overflow-x-auto">
+          <div className="flex items-center gap-1.5 min-w-max">
+            {pipelineSteps.map((st, idx) => (
+              <React.Fragment key={st.id}>
+                <div className="rounded-md border border-slate-200/80 dark:border-slate-800 bg-white/75 dark:bg-slate-900/70 px-2 py-1 text-[10px] font-mono tabular-nums">
+                  <div className="text-slate-500 dark:text-slate-400">{st.name}</div>
+                  <div className="font-semibold text-slate-900 dark:text-slate-100">{st.detail}</div>
+                </div>
+                {idx < pipelineSteps.length - 1 && (
+                  <span className="text-slate-400 dark:text-slate-600 text-xs">→</span>
+                )}
+              </React.Fragment>
+            ))}
           </div>
         </div>
 
@@ -402,23 +498,16 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
               title={`approve_thr=${cfg.approve_thr}`}
             />
 
-            <motion.div
-              initial={{ opacity: 0, scaleX: 0 }}
-              animate={{ opacity: 1, scaleX: 1 }}
-              transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            <div
               style={{
                 left: `${pLo * 100}%`,
                 width: `${Math.max(1, (pHi - pLo) * 100)}%`,
-                transformOrigin: 'left',
               }}
-              className="absolute inset-y-0.5 rounded bg-teal-600/30 dark:bg-teal-400/30 border border-teal-600/60 dark:border-teal-400/60"
+              className="absolute inset-y-0.5 rounded bg-teal-600/30 dark:bg-teal-400/30 border border-teal-600/60 dark:border-teal-400/60 transition-all duration-200"
             />
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.25, delay: 0.1 }}
+            <div
               style={{ left: `calc(${u.p_good * 100}% - 2px)` }}
-              className="absolute inset-y-0 w-1 bg-slate-900 dark:bg-white rounded-xs z-20"
+              className="absolute inset-y-0 w-1 bg-slate-900 dark:bg-white rounded-xs z-20 transition-all duration-200"
             />
           </div>
 
@@ -446,7 +535,7 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                 {confBreakdown.decision_certainty.toFixed(3)}
                 {confBreakdown.decision_certainty_kind === 'POLICY_RULE_ENFORCEMENT' && (
                   <span className="ml-1 font-sans text-[11px] font-normal text-amber-700 dark:text-amber-400">
-                    (rule fired)
+                    (rule trigger only)
                   </span>
                 )}
               </div>
@@ -458,9 +547,9 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
               </div>
             </div>
             <div>
-              <div className="text-slate-500 dark:text-slate-400">Max Conflict / Mean Rel.</div>
+              <div className="text-slate-500 dark:text-slate-400">Evidence Rel. / Conflict</div>
               <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-                {u.max_source_conflict.toFixed(2)} / {u.mean_source_reliability.toFixed(2)}
+                {u.mean_source_reliability.toFixed(2)} / {u.max_source_conflict.toFixed(2)}
               </div>
             </div>
             <div>
@@ -476,17 +565,24 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
             {confBreakdown.decision_certainty_note}
           </p>
         </div>
-      </motion.section>
+      </section>
 
       {/* Segmented Inspector Navigation */}
       <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 overflow-x-auto">
         {(
           [
             { id: 'overview', label: 'Audit Card', icon: ShieldCheck },
+            ...(!readOnlyOutcome
+              ? [{ id: 'whatif' as const, label: 'Counterfactuals & Robustness', icon: GitCompare }]
+              : []),
             { id: 'reasoning', label: `Reasoning Path (${trace.reasoning_path.length})`, icon: ListChecks },
             { id: 'graph', label: `Evidence Graph (${trace.graph.nodes.length})`, icon: GitBranch },
             { id: 'raw', label: 'Raw Card & JSON', icon: FileCode2 },
-          ] as const
+          ] satisfies {
+            id: 'overview' | 'whatif' | 'reasoning' | 'graph' | 'raw';
+            label: string;
+            icon: typeof ShieldCheck;
+          }[]
         ).map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -497,34 +593,20 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
               onClick={() => setTab(item.id)}
               className={`relative inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
-                  ? 'text-slate-900 dark:text-slate-100'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              {active && (
-                <motion.span
-                  layoutId={`trace-tab-${trace.trace_id}`}
-                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                  className="absolute inset-0 rounded-md bg-white dark:bg-slate-900 shadow-xs"
-                />
-              )}
-              <Icon className="relative z-10 w-3.5 h-3.5" />
-              <span className="relative z-10">{item.label}</span>
+              <Icon className="w-3.5 h-3.5" />
+              <span>{item.label}</span>
             </button>
           );
         })}
       </div>
 
-      <AnimatePresence mode="wait">
+      <div className="w-full min-w-0">
         {tab === 'overview' && (
-          <motion.div
-            key="overview"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.16 }}
-            className="space-y-6"
-          >
+          <div className="space-y-6">
             {/* Evidence Contributions (Positive & Negative) + Exact Log-Odds Reconciliation */}
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
@@ -547,7 +629,7 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                 </p>
               ) : (
                 <div className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                  {sortedContribs.map((item, idx) => {
+                  {sortedContribs.map((item) => {
                     const pct = Math.min(100, (Math.abs(item.contribution) / maxAbsContrib) * 100);
                     const pos = item.contribution >= 0;
                     return (
@@ -572,23 +654,17 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                           <div className="flex-1 grid grid-cols-2 h-3 rounded bg-slate-100 dark:bg-slate-800 overflow-hidden">
                             <div className="flex justify-end border-r border-slate-300 dark:border-slate-700">
                               {!pos && (
-                                <motion.div
-                                  initial={{ scaleX: 0 }}
-                                  animate={{ scaleX: 1 }}
-                                  transition={{ duration: 0.3, delay: idx * 0.03 }}
-                                  style={{ width: `${pct}%`, transformOrigin: 'right' }}
-                                  className="h-full bg-red-500 dark:bg-red-500/90"
+                                <div
+                                  style={{ width: `${pct}%` }}
+                                  className="h-full bg-red-500 dark:bg-red-500/90 transition-[width] duration-300"
                                 />
                               )}
                             </div>
                             <div className="flex justify-start">
                               {pos && (
-                                <motion.div
-                                  initial={{ scaleX: 0 }}
-                                  animate={{ scaleX: 1 }}
-                                  transition={{ duration: 0.3, delay: idx * 0.03 }}
-                                  style={{ width: `${pct}%`, transformOrigin: 'left' }}
-                                  className="h-full bg-emerald-600 dark:bg-emerald-500/90"
+                                <div
+                                  style={{ width: `${pct}%` }}
+                                  className="h-full bg-emerald-600 dark:bg-emerald-500/90 transition-[width] duration-300"
                                 />
                               )}
                             </div>
@@ -620,6 +696,95 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                 </span>
               </div>
             </div>
+
+            {/* Evidence Quality Intelligence + Source Provenance & Freshness Table */}
+            {analysis?.evidence_quality && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Evidence Quality Intelligence &amp; Deduplication
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Collapses same-source correlated duplicates, tracks staleness decay, and flags low-trust or conflicting claims.
+                    </p>
+                  </div>
+                  <div className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                    {analysis.evidence_quality.counts.trusted} trusted · {analysis.evidence_quality.counts.discounted} discounted ·{' '}
+                    {analysis.evidence_quality.counts.flagged} flagged
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 text-xs font-mono tabular-nums">
+                  <div>
+                    <div className="font-sans text-[11px] text-slate-500 dark:text-slate-400">Raw → Deduplicated</div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
+                      {analysis.evidence_quality.raw_observation_count} → {analysis.evidence_quality.deduplicated_observation_count}{' '}
+                      ({analysis.evidence_quality.correlated_duplicates_collapsed} collapsed)
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-sans text-[11px] text-slate-500 dark:text-slate-400">Independent Sources</div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
+                      {analysis.evidence_quality.independent_sources_count}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-sans text-[11px] text-slate-500 dark:text-slate-400">Verified Share</div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
+                      {(analysis.evidence_quality.verified_observation_share * 100).toFixed(0)}%
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-sans text-[11px] text-slate-500 dark:text-slate-400">Mean Freshness</div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
+                      {(analysis.evidence_quality.mean_freshness * 100).toFixed(1)}%
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-sans text-[11px] text-slate-500 dark:text-slate-400">Mean Eff. Reliability</div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
+                      {analysis.evidence_quality.mean_eff_reliability.toFixed(3)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-mono">
+                        <th className="py-1.5 pr-2 font-medium">obs</th>
+                        <th className="py-1.5 px-2 font-medium">feature / source</th>
+                        <th className="py-1.5 px-2 font-medium">classification</th>
+                        <th className="py-1.5 pl-2 font-medium">quality rationale</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                      {analysis.evidence_quality.items.map((item) => (
+                        <tr key={item.obs_id}>
+                          <td className="py-1.5 pr-2 font-mono font-semibold text-slate-900 dark:text-slate-100">{item.obs_id}</td>
+                          <td className="py-1.5 px-2 font-mono text-slate-700 dark:text-slate-300">
+                            {item.feature} ({item.source})
+                          </td>
+                          <td
+                            className={`py-1.5 px-2 font-mono font-semibold ${
+                              item.status === 'TRUSTED'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : item.status === 'FLAGGED'
+                                  ? 'text-red-700 dark:text-red-400'
+                                  : 'text-amber-700 dark:text-amber-400'
+                            }`}
+                          >
+                            {item.status}
+                          </td>
+                          <td className="py-1.5 pl-2 text-slate-600 dark:text-slate-300">{item.reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
             {/* Source Provenance, Authenticity Tier & Freshness Table */}
             {analysis && analysis.provenance_observations.length > 0 && (
@@ -809,15 +974,52 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
             {/* Outcome Feedback, Heuristic Attribution & Causal Counterfactual Learning */}
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Outcome Feedback, Error Attribution &amp; Model Learning
-                </h3>
+                <div className="space-y-0.5">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Outcome Feedback, Error Attribution &amp; Model Learning
+                  </h3>
+                  {bundle.log_verify && (
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                      {bundle.log_verify.ok ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>
+                            Audit Chain SHA-256 Verified (ok=true
+                            {bundle.log_verify.entries_count !== undefined
+                              ? ` · entries=${bundle.log_verify.entries_count}`
+                              : ''}
+                            )
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-red-700 dark:text-red-400">
+                          <ShieldAlert className="w-3.5 h-3.5" />
+                          <span>
+                            Audit Chain TAMPER DETECTED (first_bad_seq={String(bundle.log_verify.first_bad_seq)})
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
                 {outcome && (
                   <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
                     OUTCOME: {outcome.actual_outcome} · {outcome.classification} · brier={outcome.brier}
                   </span>
                 )}
               </div>
+
+              {outcomeBanner && (
+                <div className="rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 px-4 py-3 text-xs text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Outcome <span className="font-mono font-semibold">{outcomeBanner.actualOutcome}</span> recorded for{' '}
+                    <span className="font-mono font-semibold">{outcomeBanner.caseId}</span> ({outcomeBanner.classification}, Brier=
+                    {outcomeBanner.brier}). Active engine evolved to{' '}
+                    <span className="font-mono font-semibold">Model v{outcomeBanner.newModelVersion}</span> while trace snapshot remains at{' '}
+                    <span className="font-mono font-semibold">Model v{trace.model_version}</span>.
+                  </span>
+                </div>
+              )}
 
               {!outcome ? (
                 readOnlyOutcome ? (
@@ -845,7 +1047,7 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                           className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-medium text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Record GOOD</span>
+                          <span>{submittingOutcome ? 'Recording...' : 'Record GOOD'}</span>
                         </button>
                         <button
                           type="button"
@@ -854,15 +1056,32 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                           className="inline-flex items-center gap-1.5 rounded-lg bg-red-700 hover:bg-red-800 px-4 py-2 text-xs font-medium text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                         >
                           <XCircle className="w-3.5 h-3.5" />
-                          <span>Record DEFAULT</span>
+                          <span>{submittingOutcome ? 'Recording...' : 'Record DEFAULT'}</span>
                         </button>
                       </div>
                     </div>
-                    {outcomeError && <p className="text-xs text-red-600 dark:text-red-400">{outcomeError}</p>}
+                    {outcomeError && (
+                      <div className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+                        {outcomeError}
+                      </div>
+                    )}
                   </div>
                 )
               ) : (
                 <div className="space-y-5">
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-4 py-2.5 text-xs text-slate-700 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <strong className="text-slate-900 dark:text-slate-100">Case Locked After Ground Truth:</strong>{' '}
+                      Outcome <span className="font-mono font-semibold">{outcome.actual_outcome}</span> is permanently committed for{' '}
+                      <span className="font-mono">{trace.case_id}</span>. Duplicate outcome submissions are blocked by the engine to protect ledger integrity.
+                    </span>
+                    {outcome.notes && (
+                      <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                        notes: {outcome.notes}
+                      </span>
+                    )}
+                  </div>
+
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
                     <div>
                       <div className="text-slate-500 dark:text-slate-400">Verified Outcome</div>
@@ -955,12 +1174,9 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                                 {cause}
                               </div>
                               <div className="col-span-5 sm:col-span-6 h-2.5 rounded bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                                <motion.div
-                                  initial={{ scaleX: 0 }}
-                                  animate={{ scaleX: 1 }}
-                                  transition={{ duration: 0.3 }}
-                                  style={{ width: `${share * 100}%`, transformOrigin: 'left' }}
-                                  className="h-full bg-teal-600 dark:bg-teal-500"
+                                <div
+                                  style={{ width: `${share * 100}%` }}
+                                  className="h-full bg-teal-600 dark:bg-teal-500 transition-[width] duration-300"
                                 />
                               </div>
                               <div className="col-span-2 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
@@ -1146,18 +1362,15 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                 </div>
               )}
             </div>
-          </motion.div>
+          </div>
+        )}
+
+        {tab === 'whatif' && !readOnlyOutcome && (
+          <TraceCounterfactualsPanel key={`${trace.trace_id}-whatif`} trace={trace} />
         )}
 
         {tab === 'reasoning' && (
-          <motion.div
-            key="reasoning"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.16 }}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4"
-          >
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Reasoning path ({filteredSteps.length} of {trace.reasoning_path.length} steps)
@@ -1180,34 +1393,40 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
               </div>
             </div>
 
-            <ol className="divide-y divide-slate-100 dark:divide-slate-800/70">
-              {filteredSteps.map((s) => (
-                <li key={s.step} className="py-2.5 flex flex-wrap sm:flex-nowrap items-baseline gap-3 text-xs">
-                  <span className="font-mono tabular-nums text-slate-400 dark:text-slate-500 w-7 shrink-0">
-                    {String(s.step).padStart(2, '0')}
-                  </span>
-                  <span className="font-mono font-semibold text-teal-700 dark:text-teal-400 w-32 shrink-0">
-                    {s.op}
-                  </span>
-                  <span className="font-mono text-slate-500 dark:text-slate-400 w-36 shrink-0 truncate">
-                    {s.ref}
-                  </span>
-                  <span className="text-slate-800 dark:text-slate-200 flex-1 leading-relaxed">{s.text}</span>
-                </li>
-              ))}
-            </ol>
-          </motion.div>
+            {filteredSteps.length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
+                <p>No reasoning steps match operation filter &ldquo;{opFilter}&rdquo;.</p>
+                <button
+                  type="button"
+                  onClick={() => setOpFilter('ALL')}
+                  className="rounded-md border border-slate-200 dark:border-slate-700 px-3 py-1 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Show All Steps
+                </button>
+              </div>
+            ) : (
+              <ol className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                {filteredSteps.map((s) => (
+                  <li key={s.step} className="py-2.5 flex flex-wrap sm:flex-nowrap items-baseline gap-3 text-xs">
+                    <span className="font-mono tabular-nums text-slate-400 dark:text-slate-500 w-7 shrink-0">
+                      {String(s.step).padStart(2, '0')}
+                    </span>
+                    <span className="font-mono font-semibold text-teal-700 dark:text-teal-400 w-32 shrink-0">
+                      {s.op}
+                    </span>
+                    <span className="font-mono text-slate-500 dark:text-slate-400 w-36 shrink-0 truncate">
+                      {s.ref}
+                    </span>
+                    <span className="text-slate-800 dark:text-slate-200 flex-1 leading-relaxed">{s.text}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
         )}
 
         {tab === 'graph' && (
-          <motion.div
-            key="graph"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.16 }}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"
-          >
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
             <EvidenceGraphView
               key={trace.trace_id}
               caseId={trace.case_id}
@@ -1219,18 +1438,11 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
               analysis={analysis}
               source={graphSource}
             />
-          </motion.div>
+          </div>
         )}
 
         {tab === 'raw' && (
-          <motion.div
-            key="raw"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.16 }}
-            className="space-y-5"
-          >
+          <div className="space-y-5">
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-100 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-800">
                 <span className="text-xs font-mono text-slate-400">
@@ -1256,9 +1468,9 @@ export const TraceInspector: React.FC<TraceInspectorProps> = ({
                 {JSON.stringify({ authoritative_engine_version: activeEngineVer, trace, outcome, analysis }, null, 2)}
               </pre>
             </div>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
+      </div>
     </div>
   );
 };

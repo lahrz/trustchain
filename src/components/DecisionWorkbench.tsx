@@ -1,5 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   EyeOff,
   Play,
@@ -10,14 +13,17 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
 import { api } from '../api/client';
-import type { CaseBundle, EngineMeta, ObservationInput } from '../types/trustchain';
+import type { CaseBundle, DecisionAction, EngineMeta, ObservationInput } from '../types/trustchain';
+import { TraceCompareModal } from './TraceCompareModal';
 import { TraceInspector } from './TraceInspector';
 
 interface DecisionWorkbenchProps {
   meta: EngineMeta;
   activeBundle: CaseBundle | null;
+  loadingCase?: boolean;
+  caseLoadError?: string | null;
+  onRetryCase?: () => void;
   onCaseUpdate: (bundle: CaseBundle) => void;
   onSelectCaseId: (caseId: string) => void;
 }
@@ -30,6 +36,16 @@ const DEFAULT_SOURCES = [
   'third_party_scorer',
 ];
 
+const SOURCE_TIER_HINTS: Record<string, string> = {
+  credit_bureau: 'Verified',
+  bank_statements: 'Verified',
+  kyc_provider: 'Verified',
+  third_party_scorer: 'Estimate',
+  applicant_self_report: 'Self-report',
+};
+
+const PAGE_SIZE = 10;
+
 function nextCaseId(existing: string[], prefix: string): string {
   let n = existing.length + 1;
   while (existing.includes(`${prefix}-${String(n).padStart(3, '0')}`)) {
@@ -41,6 +57,9 @@ function nextCaseId(existing: string[], prefix: string): string {
 export const DecisionWorkbench: React.FC<DecisionWorkbenchProps> = ({
   meta,
   activeBundle,
+  loadingCase = false,
+  caseLoadError = null,
+  onRetryCase,
   onCaseUpdate,
   onSelectCaseId,
 }) => {
@@ -58,14 +77,21 @@ export const DecisionWorkbench: React.FC<DecisionWorkbenchProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showBuilder, setShowBuilder] = useState<boolean>(!activeBundle);
+
+  // Search, Filter, Pagination & Compare State
   const [caseSearch, setCaseSearch] = useState<string>('');
+  const [actionFilter, setActionFilter] = useState<'ALL' | DecisionAction | 'CONFLICT'>('ALL');
+  const [page, setPage] = useState(1);
+  const [compareOpen, setCompareOpen] = useState(false);
 
   const featureNames = Object.keys(meta.specs);
 
   const filteredCases = useMemo(() => {
     const tokens = caseSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (tokens.length === 0) return meta.cases;
     return meta.cases.filter((c) => {
+      if (actionFilter === 'CONFLICT' && c.conflicts_count === 0) return false;
+      if (actionFilter !== 'ALL' && actionFilter !== 'CONFLICT' && c.action !== actionFilter) return false;
+      if (tokens.length === 0) return true;
       const summaryText = [
         c.case_id,
         c.trace_id,
@@ -82,7 +108,14 @@ export const DecisionWorkbench: React.FC<DecisionWorkbenchProps> = ({
         .toLowerCase();
       return tokens.every((tok) => summaryText.includes(tok));
     });
-  }, [meta.cases, caseSearch]);
+  }, [meta.cases, caseSearch, actionFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredCases.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedCases = useMemo(
+    () => filteredCases.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filteredCases, safePage]
+  );
 
   const activeCaseId = activeBundle?.trace.case_id || '';
   const activeInFiltered = filteredCases.some((c) => c.case_id === activeCaseId);
@@ -246,112 +279,201 @@ export const DecisionWorkbench: React.FC<DecisionWorkbenchProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Workspace Action Bar */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleRunDemoNow}
-            disabled={submitting}
-            className="inline-flex items-center gap-2 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 px-4 py-2 text-xs font-medium text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-          >
-            <Play className="w-3.5 h-3.5" />
-            <span>Run DEMO-001</span>
-          </button>
+      {/* Workspace Action & Case Directory Bar */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleRunDemoNow}
+              disabled={submitting}
+              className="inline-flex items-center gap-2 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 px-4 py-2 text-xs font-medium text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span>Run DEMO-001</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handleGenerateWorld}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Shuffle className="w-3.5 h-3.5" />
-            <span>Sample Synthetic Case</span>
-          </button>
+            <button
+              type="button"
+              onClick={handleGenerateWorld}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Shuffle className="w-3.5 h-3.5" />
+              <span>Sample Synthetic Case</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setShowBuilder((v) => !v)}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <span>{showBuilder ? 'Hide Case Builder' : 'Edit / New Case'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setShowBuilder((v) => !v)}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span>{showBuilder ? 'Hide Case Builder' : 'Edit / New Case'}</span>
+            </button>
+
+            {meta.cases.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => setCompareOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                <span>Compare Traces</span>
+              </button>
+            )}
+          </div>
+
+          {meta.cases.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-xs min-w-0 max-w-full">
+              <label htmlFor="case-search" className="text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                Cases ({caseSearch.trim() || actionFilter !== 'ALL' ? `${filteredCases.length}/${meta.cases.length}` : meta.cases.length}):
+              </label>
+              <div className="relative w-full sm:w-48">
+                <Search className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  id="case-search"
+                  type="text"
+                  value={caseSearch}
+                  onChange={(e) => {
+                    setCaseSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search ID, action, outcome..."
+                  aria-label="Filter audited cases by ID or summary"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+                {caseSearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCaseSearch('');
+                      setPage(1);
+                    }}
+                    aria-label="Clear case search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <select
+                id="case-select"
+                aria-label="Select audited case"
+                value={activeInFiltered ? activeCaseId : ''}
+                onChange={(e) => e.target.value && onSelectCaseId(e.target.value)}
+                disabled={filteredCases.length === 0}
+                className="w-full sm:w-auto max-w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500 disabled:opacity-60"
+              >
+                {filteredCases.length === 0 ? (
+                  <option value="">No matching cases</option>
+                ) : (
+                  <>
+                    {!activeInFiltered && (
+                      <option value="" disabled>
+                        Select matching case ({filteredCases.length})...
+                      </option>
+                    )}
+                    {filteredCases.map((c) => (
+                      <option key={c.case_id} value={c.case_id}>
+                        {c.case_id} · {c.action} (p={c.p_good.toFixed(2)}, v{c.model_version})
+                        {c.has_outcome ? ` · ${c.outcome?.classification}` : ''}
+                      </option>
+                    ))}
+                  </>
+                )}
+              </select>
+            </div>
+          )}
         </div>
 
+        {/* Interactive Filter Tabs + Paginated Ledger Strip */}
         {meta.cases.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 text-xs min-w-0 max-w-full">
-            <label htmlFor="case-search" className="text-slate-500 dark:text-slate-400 whitespace-nowrap">
-              Audited Cases ({caseSearch.trim() ? `${filteredCases.length}/${meta.cases.length}` : meta.cases.length}):
-            </label>
-            <div className="relative w-full sm:w-52">
-              <Search className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
-                id="case-search"
-                type="text"
-                value={caseSearch}
-                onChange={(e) => setCaseSearch(e.target.value)}
-                placeholder="Search ID, action, outcome..."
-                aria-label="Filter audited cases by ID or summary"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500"
-              />
-              {caseSearch && (
-                <button
-                  type="button"
-                  onClick={() => setCaseSearch('')}
-                  aria-label="Clear case search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 overflow-x-auto">
+                {(['ALL', 'APPROVE', 'DENY', 'ESCALATE', 'CONFLICT'] as const).map((flt) => (
+                  <button
+                    key={flt}
+                    type="button"
+                    onClick={() => {
+                      setActionFilter(flt);
+                      setPage(1);
+                    }}
+                    className={`px-2.5 py-1 text-[11px] font-medium rounded-md whitespace-nowrap cursor-pointer ${
+                      actionFilter === flt
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {flt}
+                  </button>
+                ))}
+              </div>
+
+              {filteredCases.length > PAGE_SIZE && (
+                <div className="flex items-center gap-2 text-xs font-mono text-slate-600 dark:text-slate-400 tabular-nums">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    aria-label="Previous cases page"
+                    className="p-1 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <span>
+                    Page {safePage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    aria-label="Next cases page"
+                    className="p-1 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               )}
             </div>
-            <select
-              id="case-select"
-              aria-label="Select audited case"
-              value={activeInFiltered ? activeCaseId : ''}
-              onChange={(e) => e.target.value && onSelectCaseId(e.target.value)}
-              disabled={filteredCases.length === 0}
-              className="w-full sm:w-auto max-w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500 disabled:opacity-60"
-            >
-              {filteredCases.length === 0 ? (
-                <option value="">No matching cases</option>
-              ) : (
-                <>
-                  {!activeInFiltered && (
-                    <option value="" disabled>
-                      Select matching case ({filteredCases.length})...
-                    </option>
-                  )}
-                  {filteredCases.map((c) => (
-                    <option key={c.case_id} value={c.case_id}>
-                      {c.case_id} · {c.action} (p={c.p_good.toFixed(2)}, v{c.model_version})
-                      {c.has_outcome ? ` · ${c.outcome?.classification}` : ''}
-                    </option>
-                  ))}
-                </>
-              )}
-            </select>
+
+            {pagedCases.length > 0 && (
+              <div className="flex flex-wrap gap-2 text-xs font-mono">
+                {pagedCases.map((c) => {
+                  const isActive = c.case_id === activeCaseId;
+                  return (
+                    <button
+                      key={c.case_id}
+                      type="button"
+                      onClick={() => onSelectCaseId(c.case_id)}
+                      className={`px-2.5 py-1.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                        isActive
+                          ? 'border-teal-600 dark:border-teal-400 bg-teal-50/70 dark:bg-teal-950/30 text-teal-900 dark:text-teal-200 font-semibold'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {c.case_id} · {c.action} ({c.p_good.toFixed(2)})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
 
       {/* Collapsible Observation Builder */}
-      <AnimatePresence initial={false}>
-        {showBuilder && (
-          <motion.form
-            onSubmit={handleDecide}
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5"
-          >
+      {showBuilder && (
+        <form
+          onSubmit={handleDecide}
+          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5"
+        >
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
               <div>
                 <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                   Case Evidence Builder · Active Model v{activeEngineVer}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Configure observations across multiple provenance sources and evaluate using active Model v{activeEngineVer}.
+                  Configure multi-source evidence. Custom decision commits require Operator Access unlock.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -461,6 +583,7 @@ export const DecisionWorkbench: React.FC<DecisionWorkbenchProps> = ({
                       <th className="py-2 px-2 font-medium">value</th>
                       <th className="py-2 px-2 font-medium">source</th>
                       <th className="py-2 px-2 font-medium w-24">age_days</th>
+                      <th className="py-2 px-2 font-medium">tier</th>
                       <th className="py-2 pl-2 text-right font-medium w-10"></th>
                     </tr>
                   </thead>
@@ -471,6 +594,7 @@ export const DecisionWorkbench: React.FC<DecisionWorkbenchProps> = ({
                       const knownSources = Array.from(
                         new Set([...DEFAULT_SOURCES, ...Object.keys(meta.snapshot.source_reliability), obs.source])
                       );
+                      const tierHint = SOURCE_TIER_HINTS[obs.source] || 'Unverified';
                       return (
                         <tr key={`${obs.obs_id}-${idx}`}>
                           <td className="py-2 pr-2">
@@ -542,6 +666,9 @@ export const DecisionWorkbench: React.FC<DecisionWorkbenchProps> = ({
                               className="w-20 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 font-mono text-xs tabular-nums text-slate-900 dark:text-slate-100"
                             />
                           </td>
+                          <td className="py-2 px-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                            {tierHint}
+                          </td>
                           <td className="py-2 pl-2 text-right">
                             <button
                               type="button"
@@ -575,39 +702,97 @@ export const DecisionWorkbench: React.FC<DecisionWorkbenchProps> = ({
                 <span>{submitting ? 'Evaluating...' : 'Evaluate Decision'}</span>
               </button>
             </div>
-          </motion.form>
+          </form>
         )}
-      </AnimatePresence>
 
-      {/* Active Case Trace or Empty State */}
-      {activeBundle ? (
-        <TraceInspector
-          key={activeBundle.trace.trace_id}
-          bundle={activeBundle}
-          engineVersion={activeEngineVer}
-          onOutcomeRecorded={(updated) => onCaseUpdate(updated)}
-        />
+      {/* Case Load Error Banner */}
+      {caseLoadError && (
+        <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-4 text-xs text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-3">
+          <span>Unable to load selected decision trace: {caseLoadError}</span>
+          <div className="flex items-center gap-2">
+            {onRetryCase && (
+              <button
+                type="button"
+                onClick={onRetryCase}
+                className="rounded-md border border-red-300 dark:border-red-800 bg-white dark:bg-slate-900 px-3 py-1 font-medium hover:bg-red-100 dark:hover:bg-red-900/40 cursor-pointer"
+              >
+                Retry Load
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleRunDemoNow}
+              disabled={submitting}
+              className="rounded-md bg-teal-700 hover:bg-teal-800 px-3 py-1 font-medium text-white cursor-pointer disabled:opacity-50"
+            >
+              Run DEMO-001
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Active Case Trace or Loading / Empty State */}
+      {loadingCase && !activeBundle ? (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-3">
+          <div className="h-5 w-48 mx-auto rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Loading audited decision trace, evidence contributions, and provenance graph...
+          </p>
+        </div>
+      ) : activeBundle ? (
+        <div className="relative space-y-3">
+          {loadingCase && (
+            <div className="rounded-lg border border-teal-200 dark:border-teal-900/60 bg-teal-50/70 dark:bg-teal-950/30 px-4 py-2 text-xs text-teal-800 dark:text-teal-300">
+              Switching decision trace...
+            </div>
+          )}
+          <TraceInspector
+            key={activeBundle.trace.trace_id}
+            bundle={activeBundle}
+            engineVersion={activeEngineVer}
+            onOutcomeRecorded={(updated) => onCaseUpdate(updated)}
+          />
+        </div>
       ) : (
         <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/60 p-10 text-center space-y-3">
           <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
             No Audited Decision Selected
           </h3>
           <p className="text-sm text-slate-600 dark:text-slate-400 max-w-lg mx-auto">
-            Run <span className="font-mono">DEMO-001</span> to walk through conflicting credit and income evidence with missing collateral, or compose a custom observation set above.
+            {meta.cases.length > 0
+              ? 'Select a case from the ledger above, run DEMO-001, or compose a custom observation set.'
+              : 'Run DEMO-001 to inspect conflicting credit and income evidence with missing collateral, or compose a custom observation set above.'}
           </p>
-          <div className="pt-2">
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               onClick={handleRunDemoNow}
               disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-lg bg-teal-700 hover:bg-teal-800 px-4 py-2 text-xs font-medium text-white cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-lg bg-teal-700 hover:bg-teal-800 px-4 py-2 text-xs font-medium text-white cursor-pointer disabled:opacity-50"
             >
               <Play className="w-3.5 h-3.5" />
-              <span>Run DEMO-001</span>
+              <span>{submitting ? 'Running DEMO-001...' : 'Run DEMO-001'}</span>
             </button>
+            {meta.cases.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onSelectCaseId(meta.cases[0].case_id)}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/70 cursor-pointer"
+              >
+                <span>Load {meta.cases[0].case_id}</span>
+              </button>
+            )}
           </div>
         </div>
       )}
+
+      <TraceCompareModal
+        open={compareOpen}
+        cases={meta.cases}
+        initialCaseA={activeCaseId || meta.cases[0]?.case_id}
+        initialCaseB={meta.cases.find((c) => c.case_id !== activeCaseId)?.case_id}
+        onClose={() => setCompareOpen(false)}
+      />
     </div>
   );
 };

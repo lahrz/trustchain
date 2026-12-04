@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Check,
   Code2,
@@ -6,10 +6,10 @@ import {
   GitBranch,
   ListTree,
   RotateCcw,
+  Search,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { motion } from 'motion/react';
 import { api } from '../api/client';
 import type {
   CaseAnalysis,
@@ -91,7 +91,6 @@ function edgeStroke(rel: string): string {
     case 'CONSTRAINS':
       return '#DC2626';
     case 'CONFLICTS_WITH':
-      return '#D97706';
     case 'MISSING_FOR':
       return '#D97706';
     default:
@@ -114,7 +113,20 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
   const [upstreamIds, setUpstreamIds] = useState<string[]>([]);
   const [loadingUpstream, setLoadingUpstream] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [typeFilter, setTypeFilter] = useState<'ALL' | GraphNode['type']>('ALL');
+  const [nodeSearch, setNodeSearch] = useState('');
   const [copied, setCopied] = useState(false);
+  const [upstreamError, setUpstreamError] = useState<string | null>(null);
+
+  const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number; moved: boolean }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    origX: 0,
+    origY: 0,
+    moved: false,
+  });
 
   const layout = useMemo(() => {
     const cols: Record<number, GraphNode[]> = { 0: [], 1: [], 2: [], 3: [], 4: [] };
@@ -126,7 +138,7 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
     cols[2].sort((a, b) => (typeOrder[a.type] ?? 9) - (typeOrder[b.type] ?? 9));
 
     const maxRows = Math.max(1, ...Object.values(cols).map((c) => c.length));
-    const nodeW = 200;
+    const nodeW = 204;
     const nodeH = 48;
     const colGap = 265;
     const rowGap = 66;
@@ -155,24 +167,27 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
   }, [nodes]);
 
   const handleSelectNode = async (nid: string) => {
+    if (dragRef.current.moved) return;
     if (selectedId === nid) {
       setSelectedId(null);
       setUpstreamIds([]);
+      setUpstreamError(null);
       return;
     }
     setSelectedId(nid);
     setLoadingUpstream(true);
+    setUpstreamError(null);
     try {
       const res = await api.upstream(caseId, nid, source);
       setUpstreamIds(res.upstream);
-    } catch {
+    } catch (err) {
       setUpstreamIds([]);
+      setUpstreamError(err instanceof Error ? err.message : 'Unable to resolve upstream provenance');
     } finally {
       setLoadingUpstream(false);
     }
   };
 
-  // Highlight complete upstream provenance lineage AND direct downstream path from selected node
   const downstreamIds = useMemo(() => {
     if (!selectedId) return [];
     const seen = new Set<string>();
@@ -194,10 +209,25 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
     return Array.from(seen);
   }, [selectedId, edges]);
 
+  const searchMatchingIds = useMemo(() => {
+    const q = nodeSearch.trim().toLowerCase();
+    if (!q && typeFilter === 'ALL') return null;
+    const set = new Set<string>();
+    for (const n of nodes) {
+      const typeOk = typeFilter === 'ALL' || n.type === typeFilter;
+      const txt = `${n.id} ${n.label || ''} ${n.type} ${n.feature || ''}`.toLowerCase();
+      const textOk = !q || txt.includes(q);
+      if (typeOk && textOk) set.add(n.id);
+    }
+    return set;
+  }, [nodes, nodeSearch, typeFilter]);
+
   const activeSet = useMemo(() => {
-    if (!selectedId) return null;
-    return new Set<string>([selectedId, ...upstreamIds, ...downstreamIds]);
-  }, [selectedId, upstreamIds, downstreamIds]);
+    if (selectedId) {
+      return new Set<string>([selectedId, ...upstreamIds, ...downstreamIds]);
+    }
+    return searchMatchingIds;
+  }, [selectedId, upstreamIds, downstreamIds, searchMatchingIds]);
 
   const selectedNode = useMemo(() => nodes.find((n) => n.id === selectedId) || null, [nodes, selectedId]);
 
@@ -330,7 +360,50 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
     }
   };
 
+  const resetViewport = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setSelectedId(null);
+    setUpstreamIds([]);
+    setTypeFilter('ALL');
+    setNodeSearch('');
+  };
+
+  const onMouseDownSvg = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    dragRef.current = {
+      active: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: pan.x,
+      origY: pan.y,
+      moved: false,
+    };
+  };
+
+  const onMouseMoveSvg = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active) return;
+    const dx = e.clientX - dragRef.current.startX;
+    const dy = e.clientY - dragRef.current.startY;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+      dragRef.current.moved = true;
+    }
+    setPan({ x: dragRef.current.origX + dx, y: dragRef.current.origY + dy });
+  };
+
+  const onMouseUpSvg = () => {
+    dragRef.current.active = false;
+    setTimeout(() => {
+      dragRef.current.moved = false;
+    }, 30);
+  };
+
   const colHeaders = ['SOURCE', 'OBSERVATION', 'FEATURE / POLICY / MISSING', 'DECISION', 'OUTCOME'];
+
+  const listNodes = useMemo(() => {
+    if (!searchMatchingIds) return nodes;
+    return nodes.filter((n) => searchMatchingIds.has(n.id));
+  }, [nodes, searchMatchingIds]);
 
   return (
     <div className="space-y-4">
@@ -349,25 +422,48 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
             </span>
           ) : (
             <span>
-              Click any node to trace provenance, reliability, conflicts, missing fields, and contribution to decision.
+              Click any node to highlight causal lineage, or drag canvas to pan and zoom.
             </span>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
-          {selectedId && (
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedId(null);
-                setUpstreamIds([]);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Clear Selection</span>
-            </button>
-          )}
+          {/* Search & Type Filter */}
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={nodeSearch}
+              onChange={(e) => setNodeSearch(e.target.value)}
+              placeholder="Search node..."
+              aria-label="Search evidence graph nodes"
+              className="w-36 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+          </div>
+
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value as 'ALL' | GraphNode['type'])}
+            aria-label="Filter graph node type"
+            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-800 dark:text-slate-200"
+          >
+            <option value="ALL">ALL ({nodes.length})</option>
+            {(['SOURCE', 'OBSERVATION', 'FEATURE', 'POLICY', 'MISSING', 'DECISION', 'OUTCOME'] as const).map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={resetViewport}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset</span>
+          </button>
+
           {viewMode === 'graph' && (
             <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
               <button
@@ -383,7 +479,7 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
               </span>
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.15).toFixed(2)))}
+                onClick={() => setZoom((z) => Math.min(1.8, +(z + 0.15).toFixed(2)))}
                 aria-label="Zoom in graph"
                 className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-r-lg cursor-pointer"
               >
@@ -444,12 +540,32 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
         </div>
       )}
 
-      {viewMode === 'graph' && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 overflow-auto">
-          <div style={{ width: `${Math.max(100, zoom * 100)}%` }}>
+      {nodes.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+          No provenance graph nodes were recorded for case <span className="font-mono">{caseId}</span>. Switch to Raw Card &amp; JSON or evaluate a decision with observations to inspect evidence lineage.
+        </div>
+      ) : null}
+
+      {viewMode === 'graph' && nodes.length > 0 && (
+        <div
+          onMouseDown={onMouseDownSvg}
+          onMouseMove={onMouseMoveSvg}
+          onMouseUp={onMouseUpSvg}
+          onMouseLeave={onMouseUpSvg}
+          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 min-h-[380px] overflow-auto cursor-grab active:cursor-grabbing"
+        >
+          <div
+            style={{
+              width: `${Math.round(layout.width * zoom)}px`,
+              minWidth: '100%',
+              transform: `translate(${pan.x}px, ${pan.y}px)`,
+            }}
+          >
             <svg
+              width={Math.round(layout.width * zoom)}
+              height={Math.round(layout.height * zoom)}
               viewBox={`0 0 ${layout.width} ${layout.height}`}
-              className="w-full min-w-[820px] h-auto select-none"
+              className="block min-h-[380px] select-none"
               role="img"
               aria-label="Evidence provenance graph"
             >
@@ -468,7 +584,6 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
                 </marker>
               </defs>
 
-              {/* Column headers */}
               {Array.from({ length: layout.numCols }).map((_, c) => (
                 <text
                   key={c}
@@ -481,7 +596,6 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
                 </text>
               ))}
 
-              {/* Edges */}
               {edges.map((e, i) => {
                 const p1 = layout.pos[e.from];
                 const p2 = layout.pos[e.to];
@@ -492,7 +606,7 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
 
                 const x1 = sameCol ? p1.x : p1.x + layout.nodeW;
                 const y1 = p1.y + layout.nodeH / 2;
-                const x2 = sameCol ? p2.x : p2.x;
+                const x2 = p2.x;
                 const y2 = p2.y + layout.nodeH / 2;
 
                 const pathD = sameCol
@@ -530,6 +644,7 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
 
                 return (
                   <g key={`${e.from}-${e.to}-${e.rel}-${i}`} style={{ opacity: inLineage ? 1 : 0.14 }}>
+                    <title>{`${e.from} --[${edgeText}]--> ${e.to}`}</title>
                     <path
                       d={pathD}
                       fill="none"
@@ -554,7 +669,6 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
                 );
               })}
 
-              {/* Nodes */}
               {nodes.map((n) => {
                 const box = layout.pos[n.id];
                 if (!box) return null;
@@ -566,14 +680,13 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
                 const isMissing = n.type === 'MISSING';
 
                 return (
-                  <motion.g
+                  <g
                     key={n.id}
                     onClick={() => handleSelectNode(n.id)}
                     className="cursor-pointer"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: isHighlighted ? 1 : 0.22 }}
-                    transition={{ duration: 0.16 }}
+                    style={{ opacity: isHighlighted ? 1 : 0.2, transition: 'opacity 150ms ease' }}
                   >
+                    <title>{`${n.type}: ${label} (${n.id})${n.eff_reliability !== undefined ? ` | eff_rel=${n.eff_reliability.toFixed(2)}` : ''}`}</title>
                     <rect
                       x={box.x}
                       y={box.y}
@@ -599,7 +712,7 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
                     >
                       {truncated}
                     </text>
-                  </motion.g>
+                  </g>
                 );
               })}
             </svg>
@@ -610,7 +723,7 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
       {viewMode === 'list' && (
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {nodes.map((n) => {
+            {listNodes.map((n) => {
               const st = NODE_STYLE[n.type] || NODE_STYLE.FEATURE;
               const isSelected = selectedId === n.id;
               const isHighlighted = !activeSet || activeSet.has(n.id);
@@ -694,7 +807,24 @@ export const EvidenceGraphView: React.FC<EvidenceGraphViewProps> = ({
               <div className="font-medium text-slate-700 dark:text-slate-300 mb-1">
                 Upstream Provenance Lineage ({upstreamIds.length})
               </div>
-              {upstreamIds.length === 0 ? (
+              {upstreamError ? (
+                <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
+                  <span>{upstreamError}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = selectedId;
+                      if (target) {
+                        setSelectedId(null);
+                        void handleSelectNode(target);
+                      }
+                    }}
+                    className="underline font-medium cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : upstreamIds.length === 0 ? (
                 <div className="text-slate-500 dark:text-slate-400">Root node (no upstream dependencies).</div>
               ) : (
                 <div className="flex flex-wrap gap-x-2.5 gap-y-1 font-mono text-[11px] text-teal-700 dark:text-teal-300">

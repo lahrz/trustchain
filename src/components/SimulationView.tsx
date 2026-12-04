@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Play, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { Play, Search, ShieldAlert, ShieldCheck, TrendingUp, X } from 'lucide-react';
 import { api } from '../api/client';
 import type { CaseBundle, SimulationResult } from '../types/trustchain';
 import { TraceInspector } from './TraceInspector';
@@ -21,9 +20,9 @@ export const SimulationView: React.FC<SimulationViewProps> = ({ result, onResult
   const [searchText, setSearchText] = useState('');
   const [selectedSimCase, setSelectedSimCase] = useState<CaseBundle | null>(null);
   const [loadingCase, setLoadingCase] = useState(false);
+  const [simCaseError, setSimCaseError] = useState<string | null>(null);
 
-  const handleRun = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeSimulation = async () => {
     setRunning(true);
     setError(null);
     try {
@@ -36,13 +35,19 @@ export const SimulationView: React.FC<SimulationViewProps> = ({ result, onResult
     }
   };
 
+  const handleRun = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executeSimulation();
+  };
+
   const inspectSimCase = async (caseId: string) => {
     setLoadingCase(true);
+    setSimCaseError(null);
     try {
       const bundle = await api.getSimCase(caseId);
       setSelectedSimCase(bundle);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load simulated case');
+      setSimCaseError(err instanceof Error ? err.message : 'Failed to load simulated case');
     } finally {
       setLoadingCase(false);
     }
@@ -70,6 +75,14 @@ export const SimulationView: React.FC<SimulationViewProps> = ({ result, onResult
 
   const diagramPoints = result?.last_quarter.reliability_diagram || [];
   const diagnostics = result?.diagnostics;
+  const batchProgression = result?.batch_progression || [];
+  const maxLogLoss = useMemo(() => {
+    if (batchProgression.length === 0) return 0.7;
+    return Math.max(
+      0.5,
+      ...batchProgression.map((b) => Math.max(b.cum_log_loss ?? 0, b.cum_brier ?? 0))
+    );
+  }, [batchProgression]);
 
   return (
     <div className="space-y-6">
@@ -139,7 +152,19 @@ export const SimulationView: React.FC<SimulationViewProps> = ({ result, onResult
         </div>
       </form>
 
-      {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+      {error && (
+        <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-3.5 text-xs text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-2">
+          <span>{error}</span>
+          <button
+            type="button"
+            disabled={running}
+            onClick={() => void executeSimulation()}
+            className="rounded-md border border-red-300 dark:border-red-800 bg-white dark:bg-slate-900 px-3 py-1 font-medium hover:bg-red-100 dark:hover:bg-red-900/40 cursor-pointer disabled:opacity-50"
+          >
+            Retry Simulation
+          </button>
+        </div>
+      )}
 
       {!result ? (
         <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/60 p-10 text-center space-y-2">
@@ -151,15 +176,14 @@ export const SimulationView: React.FC<SimulationViewProps> = ({ result, onResult
           </p>
         </div>
       ) : (
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2 }}
-          className="space-y-6"
-        >
+        <div className="space-y-6">
           {/* Summary line */}
-          <div className="text-xs text-slate-600 dark:text-slate-300 font-mono">
-            Simulated {result.n} loans (seed {result.seed}); outcomes arrive after each batch of {result.batch}.
+          <div className="text-xs text-slate-600 dark:text-slate-300 font-mono tabular-nums">
+            Simulated {result.n} loans (seed {result.seed}, batch {result.batch}
+            {result.duration_ms !== undefined ? `, ${result.duration_ms}ms` : ''}).
+            {diagnostics?.policy_override_count !== undefined
+              ? ` · Policy overrides: ${diagnostics.policy_override_count} (${((diagnostics.policy_override_rate || 0) * 100).toFixed(1)}%)`
+              : ''}
           </div>
 
           {/* Metrics Comparison + Reliability Diagram */}
@@ -301,12 +325,9 @@ export const SimulationView: React.FC<SimulationViewProps> = ({ result, onResult
                           style={{ width: `${pri * 100}%` }}
                           className="absolute inset-y-0 left-0 bg-slate-300 dark:bg-slate-600/60"
                         />
-                        <motion.div
-                          initial={{ scaleX: 0 }}
-                          animate={{ scaleX: 1 }}
-                          transition={{ duration: 0.35 }}
-                          style={{ width: `${fin * 100}%`, transformOrigin: 'left' }}
-                          className="absolute inset-y-0 left-0 bg-teal-600/80 dark:bg-teal-400/80"
+                        <div
+                          style={{ width: `${fin * 100}%` }}
+                          className="absolute inset-y-0 left-0 bg-teal-600/80 dark:bg-teal-400/80 transition-[width] duration-300"
                         />
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -365,6 +386,217 @@ export const SimulationView: React.FC<SimulationViewProps> = ({ result, onResult
             </div>
           </div>
 
+          {/* Batch-by-Batch Learning Progression */}
+          {batchProgression.length > 0 && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Batch-by-Batch Learning Progression ({batchProgression.length} batches · batch={result.batch})
+                  </h3>
+                </div>
+                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  Model v{result.prior.version} → v{result.final.version} · cumulative Brier:{' '}
+                  {batchProgression[0]?.cum_brier ?? '—'} →{' '}
+                  {batchProgression[batchProgression.length - 1]?.cum_brier ?? '—'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {/* Cumulative Error Trajectory Chart */}
+                <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 p-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                      Cumulative Brier &amp; Log-Loss Across Batches
+                    </span>
+                    <div className="flex items-center gap-3 text-[11px] font-mono">
+                      <span className="text-teal-700 dark:text-teal-400">● cum_brier</span>
+                      <span className="text-blue-700 dark:text-blue-400">● cum_log_loss</span>
+                    </div>
+                  </div>
+                  <svg viewBox="0 0 360 150" className="w-full h-36" role="img" aria-label="Batch cumulative error progression">
+                    {[0.25, 0.5, 0.75].map((g) => (
+                      <line
+                        key={g}
+                        x1={32}
+                        y1={126 - g * 106}
+                        x2={346}
+                        y2={126 - g * 106}
+                        className="stroke-slate-200 dark:stroke-slate-800"
+                        strokeWidth={1}
+                      />
+                    ))}
+                    <rect x={32} y={20} width={314} height={106} fill="none" className="stroke-slate-300 dark:stroke-slate-700" strokeWidth={1} />
+                    {batchProgression.length > 1 && (
+                      <>
+                        <polyline
+                          fill="none"
+                          stroke="#2563EB"
+                          strokeWidth={2}
+                          points={batchProgression
+                            .map((pt, idx) => {
+                              const x = 32 + (idx / Math.max(1, batchProgression.length - 1)) * 314;
+                              const y = 126 - Math.min(1, (pt.cum_log_loss ?? 0) / maxLogLoss) * 106;
+                              return `${x.toFixed(1)},${y.toFixed(1)}`;
+                            })
+                            .join(' ')}
+                        />
+                        <polyline
+                          fill="none"
+                          stroke="#0D9488"
+                          strokeWidth={2.2}
+                          points={batchProgression
+                            .map((pt, idx) => {
+                              const x = 32 + (idx / Math.max(1, batchProgression.length - 1)) * 314;
+                              const y = 126 - Math.min(1, (pt.cum_brier ?? 0) / maxLogLoss) * 106;
+                              return `${x.toFixed(1)},${y.toFixed(1)}`;
+                            })
+                            .join(' ')}
+                        />
+                      </>
+                    )}
+                    <text x={4} y={26} className="fill-slate-500 dark:fill-slate-400 text-[9px] font-mono">
+                      {maxLogLoss.toFixed(2)}
+                    </text>
+                    <text x={4} y={128} className="fill-slate-500 dark:fill-slate-400 text-[9px] font-mono">
+                      0.00
+                    </text>
+                    <text x={32} y={142} className="fill-slate-500 dark:fill-slate-400 text-[9px] font-mono">
+                      Batch 1
+                    </text>
+                    <text x={346} y={142} textAnchor="end" className="fill-slate-500 dark:fill-slate-400 text-[9px] font-mono">
+                      Batch {batchProgression.length} ({result.n} loans)
+                    </text>
+                  </svg>
+                </div>
+
+                {/* Source Reliability Discovery Trajectory Chart */}
+                <div className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 p-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                      Source Reliability Separation Over Time
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2.5 text-[10px] font-mono">
+                      <span className="text-emerald-700 dark:text-emerald-400">● bureau</span>
+                      <span className="text-blue-700 dark:text-blue-400">● bank</span>
+                      <span className="text-amber-700 dark:text-amber-400">● 3p_scorer</span>
+                      <span className="text-red-700 dark:text-red-400">● self_report</span>
+                    </div>
+                  </div>
+                  <svg viewBox="0 0 360 150" className="w-full h-36" role="img" aria-label="Source reliability trajectory across batches">
+                    {[0.25, 0.5, 0.75].map((g) => (
+                      <line
+                        key={g}
+                        x1={32}
+                        y1={126 - g * 106}
+                        x2={346}
+                        y2={126 - g * 106}
+                        className="stroke-slate-200 dark:stroke-slate-800"
+                        strokeWidth={1}
+                      />
+                    ))}
+                    <rect x={32} y={20} width={314} height={106} fill="none" className="stroke-slate-300 dark:stroke-slate-700" strokeWidth={1} />
+                    {batchProgression.length > 1 &&
+                      (
+                        [
+                          ['credit_bureau', '#059669'],
+                          ['bank_statements', '#2563EB'],
+                          ['third_party_scorer', '#D97706'],
+                          ['applicant_self_report', '#DC2626'],
+                        ] as const
+                      ).map(([srcKey, stroke]) => (
+                        <polyline
+                          key={srcKey}
+                          fill="none"
+                          stroke={stroke}
+                          strokeWidth={2}
+                          points={batchProgression
+                            .map((pt, idx) => {
+                              const x = 32 + (idx / Math.max(1, batchProgression.length - 1)) * 314;
+                              const val = pt.source_reliability[srcKey] ?? 0.5;
+                              const y = 126 - Math.max(0, Math.min(1, val)) * 106;
+                              return `${x.toFixed(1)},${y.toFixed(1)}`;
+                            })
+                            .join(' ')}
+                        />
+                      ))}
+                    <text x={4} y={26} className="fill-slate-500 dark:fill-slate-400 text-[9px] font-mono">
+                      1.00
+                    </text>
+                    <text x={4} y={76} className="fill-slate-500 dark:fill-slate-400 text-[9px] font-mono">
+                      0.50
+                    </text>
+                    <text x={4} y={128} className="fill-slate-500 dark:fill-slate-400 text-[9px] font-mono">
+                      0.00
+                    </text>
+                    <text x={32} y={142} className="fill-slate-500 dark:fill-slate-400 text-[9px] font-mono">
+                      Batch 1
+                    </text>
+                    <text x={346} y={142} textAnchor="end" className="fill-slate-500 dark:fill-slate-400 text-[9px] font-mono">
+                      Batch {batchProgression.length}
+                    </text>
+                  </svg>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto max-h-64">
+                <table className="w-full text-xs text-left border-collapse font-mono tabular-nums">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                      <th className="py-2 pr-3 font-medium">batch</th>
+                      <th className="py-2 px-2 font-medium">cases</th>
+                      <th className="py-2 px-2 font-medium text-right">model</th>
+                      <th className="py-2 px-2 font-medium text-right">batch_brier</th>
+                      <th className="py-2 px-2 font-medium text-right">cum_brier</th>
+                      <th className="py-2 px-2 font-medium text-right">cum_logloss</th>
+                      <th className="py-2 px-2 font-medium text-right">cum_acc</th>
+                      <th className="py-2 px-2 font-medium text-right">cal (a,b)</th>
+                      <th className="py-2 px-2 font-medium text-right">bureau</th>
+                      <th className="py-2 pl-2 font-medium text-right">self_report</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                    {batchProgression.map((bp) => (
+                      <tr key={bp.batch_index}>
+                        <td className="py-1.5 pr-3 font-semibold text-slate-900 dark:text-slate-100">
+                          #{bp.batch_index}
+                        </td>
+                        <td className="py-1.5 px-2 text-slate-600 dark:text-slate-400">{bp.cases_range}</td>
+                        <td className="py-1.5 px-2 text-right text-slate-700 dark:text-slate-300">
+                          v{bp.model_version}
+                        </td>
+                        <td className="py-1.5 px-2 text-right text-slate-600 dark:text-slate-400">
+                          {bp.batch_brier ?? '—'}
+                        </td>
+                        <td className="py-1.5 px-2 text-right font-semibold text-teal-700 dark:text-teal-400">
+                          {bp.cum_brier ?? '—'}
+                        </td>
+                        <td className="py-1.5 px-2 text-right text-slate-700 dark:text-slate-300">
+                          {bp.cum_log_loss ?? '—'}
+                        </td>
+                        <td className="py-1.5 px-2 text-right text-slate-700 dark:text-slate-300">
+                          {bp.cum_accuracy !== null && bp.cum_accuracy !== undefined
+                            ? `${(bp.cum_accuracy * 100).toFixed(1)}%`
+                            : '—'}
+                        </td>
+                        <td className="py-1.5 px-2 text-right text-slate-600 dark:text-slate-400">
+                          {bp.cal_a.toFixed(2)}, {bp.cal_b.toFixed(2)}
+                        </td>
+                        <td className="py-1.5 px-2 text-right text-emerald-700 dark:text-emerald-400">
+                          {(bp.source_reliability.credit_bureau ?? 0).toFixed(3)}
+                        </td>
+                        <td className="py-1.5 pl-2 text-right text-amber-700 dark:text-amber-400">
+                          {(bp.source_reliability.applicant_self_report ?? 0).toFixed(3)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* Attribution Summary & Audit Chain Integrity */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
@@ -417,6 +649,70 @@ export const SimulationView: React.FC<SimulationViewProps> = ({ result, onResult
               </div>
             </div>
           </div>
+
+          {/* Confusion Matrix & Operational Safety Rates */}
+          {diagnostics?.confusion_matrix && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Confusion Matrix &amp; Automated Policy Rates
+                </h3>
+                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  FPR={diagnostics.confusion_matrix.false_positive_rate !== null ? (diagnostics.confusion_matrix.false_positive_rate * 100).toFixed(2) + '%' : '—'} ·{' '}
+                  FNR={diagnostics.confusion_matrix.false_negative_rate !== null ? (diagnostics.confusion_matrix.false_negative_rate * 100).toFixed(2) + '%' : '—'} ·{' '}
+                  overrides={diagnostics.policy_override_count ?? 0} ({((diagnostics.policy_override_rate || 0) * 100).toFixed(1)}%)
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left border-collapse font-mono tabular-nums">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                      <th className="py-2 pr-3 font-medium">actual outcome \ decision</th>
+                      <th className="py-2 px-3 font-medium text-right text-emerald-700 dark:text-emerald-400">APPROVE</th>
+                      <th className="py-2 px-3 font-medium text-right text-red-700 dark:text-red-400">DENY</th>
+                      <th className="py-2 px-3 font-medium text-right text-amber-700 dark:text-amber-400">ESCALATE (human review)</th>
+                      <th className="py-2 pl-3 font-medium text-right">total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                    <tr>
+                      <td className="py-2.5 pr-3 font-semibold text-slate-900 dark:text-slate-100">GOOD (repaid)</td>
+                      <td className="py-2.5 px-3 text-right font-semibold text-emerald-700 dark:text-emerald-400">
+                        TP = {diagnostics.confusion_matrix.tp_approve_good}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-amber-700 dark:text-amber-400">
+                        FN = {diagnostics.confusion_matrix.fn_deny_good}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-slate-600 dark:text-slate-300">
+                        {diagnostics.confusion_matrix.escalated_good}
+                      </td>
+                      <td className="py-2.5 pl-3 text-right font-semibold">{diagnostics.confusion_matrix.total_goods}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-2.5 pr-3 font-semibold text-slate-900 dark:text-slate-100">DEFAULT</td>
+                      <td className="py-2.5 px-3 text-right text-red-700 dark:text-red-400">
+                        FP = {diagnostics.confusion_matrix.fp_approve_default}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-semibold text-emerald-700 dark:text-emerald-400">
+                        TN = {diagnostics.confusion_matrix.tn_deny_default}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-slate-600 dark:text-slate-300">
+                        {diagnostics.confusion_matrix.escalated_default}
+                      </td>
+                      <td className="py-2.5 pl-3 text-right font-semibold">{diagnostics.confusion_matrix.total_defaults}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {diagnostics.synthetic_limitations && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800 leading-relaxed">
+                  <strong>Scope Notice:</strong> {diagnostics.synthetic_limitations}
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Empirical Escalation & Threshold Sensitivity Diagnostics */}
           {diagnostics && (
@@ -582,54 +878,58 @@ export const SimulationView: React.FC<SimulationViewProps> = ({ result, onResult
               </table>
             </div>
           </div>
-        </motion.div>
+        </div>
+      )}
+
+      {simCaseError && (
+        <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-3.5 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-2">
+          <span>{simCaseError}</span>
+          <button
+            type="button"
+            onClick={() => setSimCaseError(null)}
+            className="rounded-md border border-red-300 dark:border-red-800 px-2.5 py-1 font-medium cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
       )}
 
       {/* Modal for inspecting a simulated case */}
-      <AnimatePresence>
-        {(selectedSimCase || loadingCase) && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4"
-            onClick={() => setSelectedSimCase(null)}
+      {(selectedSimCase || loadingCase) && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4"
+          onClick={() => setSelectedSimCase(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-5xl max-h-[88vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16] p-5 space-y-4"
           >
-            <motion.div
-              initial={{ opacity: 0, y: 12, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 12, scale: 0.98 }}
-              transition={{ duration: 0.18 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-5xl max-h-[88vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16] p-5 space-y-4"
-            >
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
-                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Simulated Case Audit Inspection
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedSimCase(null)}
-                  className="rounded-lg p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Simulated Case Audit Inspection
               </div>
-              {loadingCase || !selectedSimCase ? (
-                <div className="py-12 text-center text-xs text-slate-500">Loading simulated case...</div>
-              ) : (
-                <TraceInspector
-                  key={selectedSimCase.trace.trace_id}
-                  bundle={selectedSimCase}
-                  engineVersion={result?.final.version}
-                  readOnlyOutcome
-                  graphSource="sim"
-                />
-              )}
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              <button
+                type="button"
+                onClick={() => setSelectedSimCase(null)}
+                className="rounded-lg p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {loadingCase || !selectedSimCase ? (
+              <div className="py-12 text-center text-xs text-slate-500">Loading simulated case...</div>
+            ) : (
+              <TraceInspector
+                key={selectedSimCase.trace.trace_id}
+                bundle={selectedSimCase}
+                engineVersion={result?.final.version}
+                readOnlyOutcome
+                graphSource="sim"
+              />
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

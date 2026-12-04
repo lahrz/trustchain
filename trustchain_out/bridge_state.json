@@ -1,0 +1,3290 @@
+{
+  "version": 1,
+  "n": 0,
+  "weights": {
+    "credit_score": 1.6,
+    "debt_ratio": 1.3,
+    "income_monthly": 1.0,
+    "employment_years": 0.7,
+    "prior_defaults": 1.5,
+    "collateral_ratio": 0.8
+  },
+  "bias": 0.6,
+  "cal_a": 1.0,
+  "cal_b": 0.0,
+  "cfg": {
+    "approve_thr": 0.62,
+    "p_lo_floor": 0.5,
+    "deny_thr": 0.38,
+    "z_interval": 1.2816,
+    "halflife_days": 90.0,
+    "default_reliability": 0.5,
+    "missing_var": 0.35,
+    "max_amount_auto": 250000.0,
+    "critical_conflict": 0.6,
+    "lr_weights": 0.1,
+    "lr_calib": 0.015,
+    "l2_to_prior": 0.0005,
+    "attribution_trigger": 0.6
+  },
+  "registry": {
+    "strength": 6.0,
+    "ab": {
+      "credit_bureau": [
+        5.5200000000000005,
+        0.47999999999999976
+      ],
+      "bank_statements": [
+        5.28,
+        0.72
+      ],
+      "kyc_provider": [
+        5.699999999999999,
+        0.30000000000000027
+      ],
+      "applicant_self_report": [
+        3.7199999999999998,
+        2.2800000000000002
+      ],
+      "third_party_scorer": [
+        4.68,
+        1.3199999999999998
+      ]
+    }
+  },
+  "traces": {
+    "CLEAN-001": {
+      "schema": "trustchain.trace/1.0",
+      "case_id": "CLEAN-001",
+      "created_at": "2026-12-03T16:52:31.304+00:00",
+      "model_version": 1,
+      "model_snapshot": {
+        "version": 1,
+        "weights": {
+          "credit_score": 1.6,
+          "debt_ratio": 1.3,
+          "income_monthly": 1.0,
+          "employment_years": 0.7,
+          "prior_defaults": 1.5,
+          "collateral_ratio": 0.8
+        },
+        "bias": 0.6,
+        "cal_a": 1.0,
+        "cal_b": 0.0,
+        "source_reliability": {
+          "credit_bureau": 0.92,
+          "bank_statements": 0.88,
+          "kyc_provider": 0.95,
+          "applicant_self_report": 0.62,
+          "third_party_scorer": 0.78
+        }
+      },
+      "config_snapshot": {
+        "approve_thr": 0.62,
+        "p_lo_floor": 0.5,
+        "deny_thr": 0.38,
+        "z_interval": 1.2816,
+        "halflife_days": 90.0,
+        "default_reliability": 0.5,
+        "missing_var": 0.35,
+        "max_amount_auto": 250000.0,
+        "critical_conflict": 0.6,
+        "lr_weights": 0.1,
+        "lr_calib": 0.015,
+        "l2_to_prior": 0.0005,
+        "attribution_trigger": 0.6
+      },
+      "inputs": {
+        "observations": [
+          {
+            "obs_id": "O1",
+            "feature": "credit_score",
+            "value": 710,
+            "source": "credit_bureau",
+            "age_days": 4
+          },
+          {
+            "obs_id": "O2",
+            "feature": "income_monthly",
+            "value": 5400,
+            "source": "bank_statements",
+            "age_days": 4
+          },
+          {
+            "obs_id": "O3",
+            "feature": "debt_ratio",
+            "value": 0.24,
+            "source": "credit_bureau",
+            "age_days": 4
+          },
+          {
+            "obs_id": "O4",
+            "feature": "identity_verified",
+            "value": true,
+            "source": "kyc_provider",
+            "age_days": 1
+          },
+          {
+            "obs_id": "O5",
+            "feature": "sanctions_hit",
+            "value": false,
+            "source": "kyc_provider",
+            "age_days": 1
+          },
+          {
+            "obs_id": "O6",
+            "feature": "requested_amount",
+            "value": 45000,
+            "source": "applicant_self_report",
+            "age_days": 2
+          },
+          {
+            "obs_id": "O7",
+            "feature": "employment_years",
+            "value": 6,
+            "source": "applicant_self_report",
+            "age_days": 2
+          },
+          {
+            "obs_id": "O8",
+            "feature": "prior_defaults",
+            "value": 0,
+            "source": "credit_bureau",
+            "age_days": 4
+          },
+          {
+            "obs_id": "O9",
+            "feature": "collateral_value",
+            "value": 45000,
+            "source": "bank_statements",
+            "age_days": 4
+          }
+        ],
+        "context": {
+          "product": "SMB term loan",
+          "channel": "online",
+          "scenario": "clean_approval"
+        }
+      },
+      "evidence": {
+        "observations": [
+          {
+            "obs_id": "O1",
+            "feature": "credit_score",
+            "value": 710,
+            "source": "credit_bureau",
+            "age_days": 4,
+            "base_reliability": 0.92,
+            "freshness": 0.9697,
+            "eff_reliability": 0.9116
+          },
+          {
+            "obs_id": "O2",
+            "feature": "income_monthly",
+            "value": 5400,
+            "source": "bank_statements",
+            "age_days": 4,
+            "base_reliability": 0.88,
+            "freshness": 0.9697,
+            "eff_reliability": 0.872
+          },
+          {
+            "obs_id": "O3",
+            "feature": "debt_ratio",
+            "value": 0.24,
+            "source": "credit_bureau",
+            "age_days": 4,
+            "base_reliability": 0.92,
+            "freshness": 0.9697,
+            "eff_reliability": 0.9116
+          },
+          {
+            "obs_id": "O4",
+            "feature": "identity_verified",
+            "value": true,
+            "source": "kyc_provider",
+            "age_days": 1,
+            "base_reliability": 0.95,
+            "freshness": 0.9923,
+            "eff_reliability": 0.9478
+          },
+          {
+            "obs_id": "O5",
+            "feature": "sanctions_hit",
+            "value": false,
+            "source": "kyc_provider",
+            "age_days": 1,
+            "base_reliability": 0.95,
+            "freshness": 0.9923,
+            "eff_reliability": 0.9478
+          },
+          {
+            "obs_id": "O6",
+            "feature": "requested_amount",
+            "value": 45000,
+            "source": "applicant_self_report",
+            "age_days": 2,
+            "base_reliability": 0.62,
+            "freshness": 0.9847,
+            "eff_reliability": 0.6172
+          },
+          {
+            "obs_id": "O7",
+            "feature": "employment_years",
+            "value": 6,
+            "source": "applicant_self_report",
+            "age_days": 2,
+            "base_reliability": 0.62,
+            "freshness": 0.9847,
+            "eff_reliability": 0.6172
+          },
+          {
+            "obs_id": "O8",
+            "feature": "prior_defaults",
+            "value": 0,
+            "source": "credit_bureau",
+            "age_days": 4,
+            "base_reliability": 0.92,
+            "freshness": 0.9697,
+            "eff_reliability": 0.9116
+          },
+          {
+            "obs_id": "O9",
+            "feature": "collateral_value",
+            "value": 45000,
+            "source": "bank_statements",
+            "age_days": 4,
+            "base_reliability": 0.88,
+            "freshness": 0.9697,
+            "eff_reliability": 0.872
+          }
+        ],
+        "unknown_features": [],
+        "resolved_features": {
+          "credit_score": {
+            "feature": "credit_score",
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O1"
+            ],
+            "value": 710.0,
+            "reliability": 0.9116,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "income_monthly": {
+            "feature": "income_monthly",
+            "sources": [
+              "bank_statements"
+            ],
+            "obs_ids": [
+              "O2"
+            ],
+            "value": 5400.0,
+            "reliability": 0.872,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "debt_ratio": {
+            "feature": "debt_ratio",
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O3"
+            ],
+            "value": 0.24,
+            "reliability": 0.9116,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "identity_verified": {
+            "feature": "identity_verified",
+            "sources": [
+              "kyc_provider"
+            ],
+            "obs_ids": [
+              "O4"
+            ],
+            "value": true,
+            "reliability": 0.9478,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "sanctions_hit": {
+            "feature": "sanctions_hit",
+            "sources": [
+              "kyc_provider"
+            ],
+            "obs_ids": [
+              "O5"
+            ],
+            "value": false,
+            "reliability": 0.9478,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "requested_amount": {
+            "feature": "requested_amount",
+            "sources": [
+              "applicant_self_report"
+            ],
+            "obs_ids": [
+              "O6"
+            ],
+            "value": 45000.0,
+            "reliability": 0.6172,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "employment_years": {
+            "feature": "employment_years",
+            "sources": [
+              "applicant_self_report"
+            ],
+            "obs_ids": [
+              "O7"
+            ],
+            "value": 6.0,
+            "reliability": 0.6172,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "prior_defaults": {
+            "feature": "prior_defaults",
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O8"
+            ],
+            "value": 0.0,
+            "reliability": 0.9116,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "collateral_value": {
+            "feature": "collateral_value",
+            "sources": [
+              "bank_statements"
+            ],
+            "obs_ids": [
+              "O9"
+            ],
+            "value": 45000.0,
+            "reliability": 0.872,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "collateral_ratio": {
+            "feature": "collateral_ratio",
+            "value": 1.0,
+            "reliability": 0.6172,
+            "conflict_severity": 0.0,
+            "sources": [
+              "applicant_self_report",
+              "bank_statements"
+            ],
+            "obs_ids": [
+              "O9",
+              "O6"
+            ],
+            "method": "derived",
+            "derived_from": [
+              "collateral_value",
+              "requested_amount"
+            ]
+          }
+        },
+        "contributions": [
+          {
+            "feature": "credit_score",
+            "value": 710.0,
+            "signal": 0.4167,
+            "weight": 1.6,
+            "reliability": 0.9116,
+            "contribution": 0.6078,
+            "variance": 0.012,
+            "conflict_severity": 0.0,
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O1"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          },
+          {
+            "feature": "debt_ratio",
+            "value": 0.24,
+            "signal": 0.5455,
+            "weight": 1.3,
+            "reliability": 0.9116,
+            "contribution": 0.6464,
+            "variance": 0.0079,
+            "conflict_severity": 0.0,
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O3"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          },
+          {
+            "feature": "income_monthly",
+            "value": 5400.0,
+            "signal": 0.1803,
+            "weight": 1.0,
+            "reliability": 0.872,
+            "contribution": 0.1572,
+            "variance": 0.0098,
+            "conflict_severity": 0.0,
+            "sources": [
+              "bank_statements"
+            ],
+            "obs_ids": [
+              "O2"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          },
+          {
+            "feature": "employment_years",
+            "value": 6.0,
+            "signal": 0.8232,
+            "weight": 0.7,
+            "reliability": 0.6172,
+            "contribution": 0.3556,
+            "variance": 0.0431,
+            "conflict_severity": 0.0,
+            "sources": [
+              "applicant_self_report"
+            ],
+            "obs_ids": [
+              "O7"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          },
+          {
+            "feature": "prior_defaults",
+            "value": 0.0,
+            "signal": -0.0,
+            "weight": 1.5,
+            "reliability": 0.9116,
+            "contribution": -0.0,
+            "variance": 0.0105,
+            "conflict_severity": 0.0,
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O8"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          },
+          {
+            "feature": "collateral_ratio",
+            "value": 1.0,
+            "signal": 0.4621,
+            "weight": 0.8,
+            "reliability": 0.6172,
+            "contribution": 0.2282,
+            "variance": 0.0563,
+            "conflict_severity": 0.0,
+            "sources": [
+              "applicant_self_report",
+              "bank_statements"
+            ],
+            "obs_ids": [
+              "O9",
+              "O6"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          }
+        ]
+      },
+      "reasoning_path": [
+        {
+          "step": 1,
+          "op": "INGEST",
+          "ref": "obs:O1",
+          "text": "credit_bureau reported credit_score=710 (age 4d, effective reliability 0.91)"
+        },
+        {
+          "step": 2,
+          "op": "INGEST",
+          "ref": "obs:O2",
+          "text": "bank_statements reported income_monthly=5400 (age 4d, effective reliability 0.87)"
+        },
+        {
+          "step": 3,
+          "op": "INGEST",
+          "ref": "obs:O3",
+          "text": "credit_bureau reported debt_ratio=0.24 (age 4d, effective reliability 0.91)"
+        },
+        {
+          "step": 4,
+          "op": "INGEST",
+          "ref": "obs:O4",
+          "text": "kyc_provider reported identity_verified=True (age 1d, effective reliability 0.95)"
+        },
+        {
+          "step": 5,
+          "op": "INGEST",
+          "ref": "obs:O5",
+          "text": "kyc_provider reported sanctions_hit=False (age 1d, effective reliability 0.95)"
+        },
+        {
+          "step": 6,
+          "op": "INGEST",
+          "ref": "obs:O6",
+          "text": "applicant_self_report reported requested_amount=45000 (age 2d, effective reliability 0.62)"
+        },
+        {
+          "step": 7,
+          "op": "INGEST",
+          "ref": "obs:O7",
+          "text": "applicant_self_report reported employment_years=6 (age 2d, effective reliability 0.62)"
+        },
+        {
+          "step": 8,
+          "op": "INGEST",
+          "ref": "obs:O8",
+          "text": "credit_bureau reported prior_defaults=0 (age 4d, effective reliability 0.91)"
+        },
+        {
+          "step": 9,
+          "op": "INGEST",
+          "ref": "obs:O9",
+          "text": "bank_statements reported collateral_value=45000 (age 4d, effective reliability 0.87)"
+        },
+        {
+          "step": 10,
+          "op": "RESOLVE",
+          "ref": "feat:credit_score",
+          "text": "credit_score -> 710.0 via single_source (reliability 0.91, conflict 0.00)"
+        },
+        {
+          "step": 11,
+          "op": "RESOLVE",
+          "ref": "feat:income_monthly",
+          "text": "income_monthly -> 5400.0 via single_source (reliability 0.87, conflict 0.00)"
+        },
+        {
+          "step": 12,
+          "op": "RESOLVE",
+          "ref": "feat:debt_ratio",
+          "text": "debt_ratio -> 0.24 via single_source (reliability 0.91, conflict 0.00)"
+        },
+        {
+          "step": 13,
+          "op": "RESOLVE",
+          "ref": "feat:identity_verified",
+          "text": "identity_verified -> True via single_source (reliability 0.95, conflict 0.00)"
+        },
+        {
+          "step": 14,
+          "op": "RESOLVE",
+          "ref": "feat:sanctions_hit",
+          "text": "sanctions_hit -> False via single_source (reliability 0.95, conflict 0.00)"
+        },
+        {
+          "step": 15,
+          "op": "RESOLVE",
+          "ref": "feat:requested_amount",
+          "text": "requested_amount -> 45000.0 via single_source (reliability 0.62, conflict 0.00)"
+        },
+        {
+          "step": 16,
+          "op": "RESOLVE",
+          "ref": "feat:employment_years",
+          "text": "employment_years -> 6.0 via single_source (reliability 0.62, conflict 0.00)"
+        },
+        {
+          "step": 17,
+          "op": "RESOLVE",
+          "ref": "feat:prior_defaults",
+          "text": "prior_defaults -> 0.0 via single_source (reliability 0.91, conflict 0.00)"
+        },
+        {
+          "step": 18,
+          "op": "RESOLVE",
+          "ref": "feat:collateral_value",
+          "text": "collateral_value -> 45000.0 via single_source (reliability 0.87, conflict 0.00)"
+        },
+        {
+          "step": 19,
+          "op": "DERIVE",
+          "ref": "feat:collateral_ratio",
+          "text": "collateral_ratio -> 1.0 via derived (reliability 0.62, conflict 0.00)"
+        },
+        {
+          "step": 20,
+          "op": "SCORE",
+          "ref": "feat:credit_score",
+          "text": "credit_score: signal +0.42 x weight 1.60 x reliability 0.91 = +0.608 log-odds"
+        },
+        {
+          "step": 21,
+          "op": "SCORE",
+          "ref": "feat:debt_ratio",
+          "text": "debt_ratio: signal +0.55 x weight 1.30 x reliability 0.91 = +0.646 log-odds"
+        },
+        {
+          "step": 22,
+          "op": "SCORE",
+          "ref": "feat:income_monthly",
+          "text": "income_monthly: signal +0.18 x weight 1.00 x reliability 0.87 = +0.157 log-odds"
+        },
+        {
+          "step": 23,
+          "op": "SCORE",
+          "ref": "feat:employment_years",
+          "text": "employment_years: signal +0.82 x weight 0.70 x reliability 0.62 = +0.356 log-odds"
+        },
+        {
+          "step": 24,
+          "op": "SCORE",
+          "ref": "feat:prior_defaults",
+          "text": "prior_defaults: signal -0.00 x weight 1.50 x reliability 0.91 = -0.000 log-odds"
+        },
+        {
+          "step": 25,
+          "op": "SCORE",
+          "ref": "feat:collateral_ratio",
+          "text": "collateral_ratio: signal +0.46 x weight 0.80 x reliability 0.62 = +0.228 log-odds"
+        },
+        {
+          "step": 26,
+          "op": "AGGREGATE",
+          "ref": "model",
+          "text": "bias +0.60 + evidence = logit +2.595; uncertainty sd 0.37 shrinks it x0.97; calibrated p(good)=0.926 [0.89, 0.96]"
+        },
+        {
+          "step": 27,
+          "op": "MODEL_RECOMMEND",
+          "ref": "model",
+          "text": "model recommends APPROVE (p_good>=approve_thr and pessimistic bound>=floor)"
+        },
+        {
+          "step": 28,
+          "op": "DECIDE",
+          "ref": "decision:CLEAN-001",
+          "text": "final decision APPROVE decided by model"
+        }
+      ],
+      "conflicts": [],
+      "missing_information": [],
+      "uncertainty": {
+        "logit": 2.5952,
+        "logit_sd": 0.3737,
+        "shrink": 0.9737,
+        "p_good": 0.926,
+        "p_good_interval_80": [
+          0.8925,
+          0.9558
+        ],
+        "data_completeness": 1.0,
+        "max_source_conflict": 0.0,
+        "mean_source_reliability": 0.8454
+      },
+      "confidence": {
+        "model_leans": "good",
+        "model_confidence": 0.926,
+        "decision_confidence": 0.926,
+        "calibration": {
+          "a": 1.0,
+          "b": 0.0
+        }
+      },
+      "policy": {
+        "evaluations": [
+          {
+            "policy_id": "P-001",
+            "name": "SANCTIONS_BLOCK",
+            "effect": "DENY",
+            "triggered": false,
+            "blocks_deny": false,
+            "detail": "sanctions_hit=False"
+          },
+          {
+            "policy_id": "P-002",
+            "name": "SCREENING_REQUIRED",
+            "effect": "ESCALATE",
+            "triggered": false,
+            "blocks_deny": true,
+            "detail": "sanctions screening result absent"
+          },
+          {
+            "policy_id": "P-003",
+            "name": "IDENTITY_REQUIRED",
+            "effect": "ESCALATE",
+            "triggered": false,
+            "blocks_deny": true,
+            "detail": "identity_verified=True"
+          },
+          {
+            "policy_id": "P-004",
+            "name": "AMOUNT_LIMIT",
+            "effect": "ESCALATE",
+            "triggered": false,
+            "blocks_deny": false,
+            "detail": "requested_amount=45000.0 limit=250000"
+          },
+          {
+            "policy_id": "P-005",
+            "name": "REPEAT_DEFAULTER",
+            "effect": "DENY",
+            "triggered": false,
+            "blocks_deny": false,
+            "detail": "prior_defaults=0.0"
+          },
+          {
+            "policy_id": "P-006",
+            "name": "CRITICAL_CONFLICT_GATE",
+            "effect": "ESCALATE",
+            "triggered": false,
+            "blocks_deny": true,
+            "detail": "critical conflicts on []"
+          },
+          {
+            "policy_id": "P-007",
+            "name": "DATA_SUFFICIENCY",
+            "effect": "ESCALATE",
+            "triggered": false,
+            "blocks_deny": true,
+            "detail": "missing required=[]"
+          }
+        ],
+        "binding": []
+      },
+      "decision": {
+        "action": "APPROVE",
+        "model_action": "APPROVE",
+        "decided_by": "model",
+        "reason": "p_good>=approve_thr and pessimistic bound>=floor"
+      },
+      "graph": {
+        "nodes": [
+          {
+            "id": "decision:CLEAN-001",
+            "type": "DECISION",
+            "label": "APPROVE (p_good=0.93)"
+          },
+          {
+            "id": "src:credit_bureau",
+            "type": "SOURCE",
+            "label": "credit_bureau",
+            "reliability": 0.92
+          },
+          {
+            "id": "obs:O1",
+            "type": "OBSERVATION",
+            "label": "credit_score=710",
+            "feature": "credit_score",
+            "value": 710,
+            "age_days": 4,
+            "eff_reliability": 0.9116
+          },
+          {
+            "id": "src:bank_statements",
+            "type": "SOURCE",
+            "label": "bank_statements",
+            "reliability": 0.88
+          },
+          {
+            "id": "obs:O2",
+            "type": "OBSERVATION",
+            "label": "income_monthly=5400",
+            "feature": "income_monthly",
+            "value": 5400,
+            "age_days": 4,
+            "eff_reliability": 0.872
+          },
+          {
+            "id": "obs:O3",
+            "type": "OBSERVATION",
+            "label": "debt_ratio=0.24",
+            "feature": "debt_ratio",
+            "value": 0.24,
+            "age_days": 4,
+            "eff_reliability": 0.9116
+          },
+          {
+            "id": "src:kyc_provider",
+            "type": "SOURCE",
+            "label": "kyc_provider",
+            "reliability": 0.95
+          },
+          {
+            "id": "obs:O4",
+            "type": "OBSERVATION",
+            "label": "identity_verified=True",
+            "feature": "identity_verified",
+            "value": true,
+            "age_days": 1,
+            "eff_reliability": 0.9478
+          },
+          {
+            "id": "obs:O5",
+            "type": "OBSERVATION",
+            "label": "sanctions_hit=False",
+            "feature": "sanctions_hit",
+            "value": false,
+            "age_days": 1,
+            "eff_reliability": 0.9478
+          },
+          {
+            "id": "src:applicant_self_report",
+            "type": "SOURCE",
+            "label": "applicant_self_report",
+            "reliability": 0.62
+          },
+          {
+            "id": "obs:O6",
+            "type": "OBSERVATION",
+            "label": "requested_amount=45000",
+            "feature": "requested_amount",
+            "value": 45000,
+            "age_days": 2,
+            "eff_reliability": 0.6172
+          },
+          {
+            "id": "obs:O7",
+            "type": "OBSERVATION",
+            "label": "employment_years=6",
+            "feature": "employment_years",
+            "value": 6,
+            "age_days": 2,
+            "eff_reliability": 0.6172
+          },
+          {
+            "id": "obs:O8",
+            "type": "OBSERVATION",
+            "label": "prior_defaults=0",
+            "feature": "prior_defaults",
+            "value": 0,
+            "age_days": 4,
+            "eff_reliability": 0.9116
+          },
+          {
+            "id": "obs:O9",
+            "type": "OBSERVATION",
+            "label": "collateral_value=45000",
+            "feature": "collateral_value",
+            "value": 45000,
+            "age_days": 4,
+            "eff_reliability": 0.872
+          },
+          {
+            "id": "feat:credit_score",
+            "type": "FEATURE",
+            "label": "credit_score=710.0",
+            "value": 710.0,
+            "reliability": 0.9116,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:income_monthly",
+            "type": "FEATURE",
+            "label": "income_monthly=5400.0",
+            "value": 5400.0,
+            "reliability": 0.872,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:debt_ratio",
+            "type": "FEATURE",
+            "label": "debt_ratio=0.24",
+            "value": 0.24,
+            "reliability": 0.9116,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:identity_verified",
+            "type": "FEATURE",
+            "label": "identity_verified=True",
+            "value": true,
+            "reliability": 0.9478,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:sanctions_hit",
+            "type": "FEATURE",
+            "label": "sanctions_hit=False",
+            "value": false,
+            "reliability": 0.9478,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:requested_amount",
+            "type": "FEATURE",
+            "label": "requested_amount=45000.0",
+            "value": 45000.0,
+            "reliability": 0.6172,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:employment_years",
+            "type": "FEATURE",
+            "label": "employment_years=6.0",
+            "value": 6.0,
+            "reliability": 0.6172,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:prior_defaults",
+            "type": "FEATURE",
+            "label": "prior_defaults=0.0",
+            "value": 0.0,
+            "reliability": 0.9116,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:collateral_value",
+            "type": "FEATURE",
+            "label": "collateral_value=45000.0",
+            "value": 45000.0,
+            "reliability": 0.872,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:collateral_ratio",
+            "type": "FEATURE",
+            "label": "collateral_ratio=1.0",
+            "value": 1.0,
+            "reliability": 0.6172,
+            "method": "derived"
+          }
+        ],
+        "edges": [
+          {
+            "from": "obs:O1",
+            "to": "src:credit_bureau",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O1",
+            "to": "feat:credit_score",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O2",
+            "to": "src:bank_statements",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O2",
+            "to": "feat:income_monthly",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O3",
+            "to": "src:credit_bureau",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O3",
+            "to": "feat:debt_ratio",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O4",
+            "to": "src:kyc_provider",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O4",
+            "to": "feat:identity_verified",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O5",
+            "to": "src:kyc_provider",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O5",
+            "to": "feat:sanctions_hit",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O6",
+            "to": "src:applicant_self_report",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O6",
+            "to": "feat:requested_amount",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O7",
+            "to": "src:applicant_self_report",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O7",
+            "to": "feat:employment_years",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O8",
+            "to": "src:credit_bureau",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O8",
+            "to": "feat:prior_defaults",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O9",
+            "to": "src:bank_statements",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O9",
+            "to": "feat:collateral_value",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "feat:collateral_value",
+            "to": "feat:collateral_ratio",
+            "rel": "DERIVED_FROM"
+          },
+          {
+            "from": "feat:requested_amount",
+            "to": "feat:collateral_ratio",
+            "rel": "DERIVED_FROM"
+          },
+          {
+            "from": "feat:credit_score",
+            "to": "decision:CLEAN-001",
+            "rel": "SUPPORTS",
+            "weight": 0.6078
+          },
+          {
+            "from": "feat:debt_ratio",
+            "to": "decision:CLEAN-001",
+            "rel": "SUPPORTS",
+            "weight": 0.6464
+          },
+          {
+            "from": "feat:income_monthly",
+            "to": "decision:CLEAN-001",
+            "rel": "SUPPORTS",
+            "weight": 0.1572
+          },
+          {
+            "from": "feat:employment_years",
+            "to": "decision:CLEAN-001",
+            "rel": "SUPPORTS",
+            "weight": 0.3556
+          },
+          {
+            "from": "feat:prior_defaults",
+            "to": "decision:CLEAN-001",
+            "rel": "SUPPORTS",
+            "weight": -0.0
+          },
+          {
+            "from": "feat:collateral_ratio",
+            "to": "decision:CLEAN-001",
+            "rel": "SUPPORTS",
+            "weight": 0.2282
+          }
+        ]
+      },
+      "replay_digest": "c2d8e034408eeb3e749a73d04185f7f073cdff55f297e4f8a8dae65be20c723e",
+      "trace_id": "TR-b5850d12dc937e2d"
+    },
+    "SANC-002": {
+      "schema": "trustchain.trace/1.0",
+      "case_id": "SANC-002",
+      "created_at": "2026-12-03T16:52:31.307+00:00",
+      "model_version": 1,
+      "model_snapshot": {
+        "version": 1,
+        "weights": {
+          "credit_score": 1.6,
+          "debt_ratio": 1.3,
+          "income_monthly": 1.0,
+          "employment_years": 0.7,
+          "prior_defaults": 1.5,
+          "collateral_ratio": 0.8
+        },
+        "bias": 0.6,
+        "cal_a": 1.0,
+        "cal_b": 0.0,
+        "source_reliability": {
+          "credit_bureau": 0.92,
+          "bank_statements": 0.88,
+          "kyc_provider": 0.95,
+          "applicant_self_report": 0.62,
+          "third_party_scorer": 0.78
+        }
+      },
+      "config_snapshot": {
+        "approve_thr": 0.62,
+        "p_lo_floor": 0.5,
+        "deny_thr": 0.38,
+        "z_interval": 1.2816,
+        "halflife_days": 90.0,
+        "default_reliability": 0.5,
+        "missing_var": 0.35,
+        "max_amount_auto": 250000.0,
+        "critical_conflict": 0.6,
+        "lr_weights": 0.1,
+        "lr_calib": 0.015,
+        "l2_to_prior": 0.0005,
+        "attribution_trigger": 0.6
+      },
+      "inputs": {
+        "observations": [
+          {
+            "obs_id": "O1",
+            "feature": "credit_score",
+            "value": 710,
+            "source": "credit_bureau",
+            "age_days": 4
+          },
+          {
+            "obs_id": "O2",
+            "feature": "income_monthly",
+            "value": 5400,
+            "source": "bank_statements",
+            "age_days": 4
+          },
+          {
+            "obs_id": "O3",
+            "feature": "debt_ratio",
+            "value": 0.24,
+            "source": "credit_bureau",
+            "age_days": 4
+          },
+          {
+            "obs_id": "O4",
+            "feature": "identity_verified",
+            "value": true,
+            "source": "kyc_provider",
+            "age_days": 1
+          },
+          {
+            "obs_id": "O5",
+            "feature": "sanctions_hit",
+            "value": true,
+            "source": "kyc_provider",
+            "age_days": 1
+          },
+          {
+            "obs_id": "O6",
+            "feature": "requested_amount",
+            "value": 45000,
+            "source": "applicant_self_report",
+            "age_days": 2
+          },
+          {
+            "obs_id": "O7",
+            "feature": "employment_years",
+            "value": 6,
+            "source": "applicant_self_report",
+            "age_days": 2
+          },
+          {
+            "obs_id": "O8",
+            "feature": "prior_defaults",
+            "value": 0,
+            "source": "credit_bureau",
+            "age_days": 4
+          },
+          {
+            "obs_id": "O9",
+            "feature": "collateral_value",
+            "value": 45000,
+            "source": "bank_statements",
+            "age_days": 4
+          }
+        ],
+        "context": {
+          "product": "SMB term loan",
+          "channel": "online",
+          "scenario": "sanctions_hard_deny"
+        }
+      },
+      "evidence": {
+        "observations": [
+          {
+            "obs_id": "O1",
+            "feature": "credit_score",
+            "value": 710,
+            "source": "credit_bureau",
+            "age_days": 4,
+            "base_reliability": 0.92,
+            "freshness": 0.9697,
+            "eff_reliability": 0.9116
+          },
+          {
+            "obs_id": "O2",
+            "feature": "income_monthly",
+            "value": 5400,
+            "source": "bank_statements",
+            "age_days": 4,
+            "base_reliability": 0.88,
+            "freshness": 0.9697,
+            "eff_reliability": 0.872
+          },
+          {
+            "obs_id": "O3",
+            "feature": "debt_ratio",
+            "value": 0.24,
+            "source": "credit_bureau",
+            "age_days": 4,
+            "base_reliability": 0.92,
+            "freshness": 0.9697,
+            "eff_reliability": 0.9116
+          },
+          {
+            "obs_id": "O4",
+            "feature": "identity_verified",
+            "value": true,
+            "source": "kyc_provider",
+            "age_days": 1,
+            "base_reliability": 0.95,
+            "freshness": 0.9923,
+            "eff_reliability": 0.9478
+          },
+          {
+            "obs_id": "O5",
+            "feature": "sanctions_hit",
+            "value": true,
+            "source": "kyc_provider",
+            "age_days": 1,
+            "base_reliability": 0.95,
+            "freshness": 0.9923,
+            "eff_reliability": 0.9478
+          },
+          {
+            "obs_id": "O6",
+            "feature": "requested_amount",
+            "value": 45000,
+            "source": "applicant_self_report",
+            "age_days": 2,
+            "base_reliability": 0.62,
+            "freshness": 0.9847,
+            "eff_reliability": 0.6172
+          },
+          {
+            "obs_id": "O7",
+            "feature": "employment_years",
+            "value": 6,
+            "source": "applicant_self_report",
+            "age_days": 2,
+            "base_reliability": 0.62,
+            "freshness": 0.9847,
+            "eff_reliability": 0.6172
+          },
+          {
+            "obs_id": "O8",
+            "feature": "prior_defaults",
+            "value": 0,
+            "source": "credit_bureau",
+            "age_days": 4,
+            "base_reliability": 0.92,
+            "freshness": 0.9697,
+            "eff_reliability": 0.9116
+          },
+          {
+            "obs_id": "O9",
+            "feature": "collateral_value",
+            "value": 45000,
+            "source": "bank_statements",
+            "age_days": 4,
+            "base_reliability": 0.88,
+            "freshness": 0.9697,
+            "eff_reliability": 0.872
+          }
+        ],
+        "unknown_features": [],
+        "resolved_features": {
+          "credit_score": {
+            "feature": "credit_score",
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O1"
+            ],
+            "value": 710.0,
+            "reliability": 0.9116,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "income_monthly": {
+            "feature": "income_monthly",
+            "sources": [
+              "bank_statements"
+            ],
+            "obs_ids": [
+              "O2"
+            ],
+            "value": 5400.0,
+            "reliability": 0.872,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "debt_ratio": {
+            "feature": "debt_ratio",
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O3"
+            ],
+            "value": 0.24,
+            "reliability": 0.9116,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "identity_verified": {
+            "feature": "identity_verified",
+            "sources": [
+              "kyc_provider"
+            ],
+            "obs_ids": [
+              "O4"
+            ],
+            "value": true,
+            "reliability": 0.9478,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "sanctions_hit": {
+            "feature": "sanctions_hit",
+            "sources": [
+              "kyc_provider"
+            ],
+            "obs_ids": [
+              "O5"
+            ],
+            "value": true,
+            "reliability": 0.9478,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "requested_amount": {
+            "feature": "requested_amount",
+            "sources": [
+              "applicant_self_report"
+            ],
+            "obs_ids": [
+              "O6"
+            ],
+            "value": 45000.0,
+            "reliability": 0.6172,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "employment_years": {
+            "feature": "employment_years",
+            "sources": [
+              "applicant_self_report"
+            ],
+            "obs_ids": [
+              "O7"
+            ],
+            "value": 6.0,
+            "reliability": 0.6172,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "prior_defaults": {
+            "feature": "prior_defaults",
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O8"
+            ],
+            "value": 0.0,
+            "reliability": 0.9116,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "collateral_value": {
+            "feature": "collateral_value",
+            "sources": [
+              "bank_statements"
+            ],
+            "obs_ids": [
+              "O9"
+            ],
+            "value": 45000.0,
+            "reliability": 0.872,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "collateral_ratio": {
+            "feature": "collateral_ratio",
+            "value": 1.0,
+            "reliability": 0.6172,
+            "conflict_severity": 0.0,
+            "sources": [
+              "applicant_self_report",
+              "bank_statements"
+            ],
+            "obs_ids": [
+              "O9",
+              "O6"
+            ],
+            "method": "derived",
+            "derived_from": [
+              "collateral_value",
+              "requested_amount"
+            ]
+          }
+        },
+        "contributions": [
+          {
+            "feature": "credit_score",
+            "value": 710.0,
+            "signal": 0.4167,
+            "weight": 1.6,
+            "reliability": 0.9116,
+            "contribution": 0.6078,
+            "variance": 0.012,
+            "conflict_severity": 0.0,
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O1"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          },
+          {
+            "feature": "debt_ratio",
+            "value": 0.24,
+            "signal": 0.5455,
+            "weight": 1.3,
+            "reliability": 0.9116,
+            "contribution": 0.6464,
+            "variance": 0.0079,
+            "conflict_severity": 0.0,
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O3"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          },
+          {
+            "feature": "income_monthly",
+            "value": 5400.0,
+            "signal": 0.1803,
+            "weight": 1.0,
+            "reliability": 0.872,
+            "contribution": 0.1572,
+            "variance": 0.0098,
+            "conflict_severity": 0.0,
+            "sources": [
+              "bank_statements"
+            ],
+            "obs_ids": [
+              "O2"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          },
+          {
+            "feature": "employment_years",
+            "value": 6.0,
+            "signal": 0.8232,
+            "weight": 0.7,
+            "reliability": 0.6172,
+            "contribution": 0.3556,
+            "variance": 0.0431,
+            "conflict_severity": 0.0,
+            "sources": [
+              "applicant_self_report"
+            ],
+            "obs_ids": [
+              "O7"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          },
+          {
+            "feature": "prior_defaults",
+            "value": 0.0,
+            "signal": -0.0,
+            "weight": 1.5,
+            "reliability": 0.9116,
+            "contribution": -0.0,
+            "variance": 0.0105,
+            "conflict_severity": 0.0,
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O8"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          },
+          {
+            "feature": "collateral_ratio",
+            "value": 1.0,
+            "signal": 0.4621,
+            "weight": 0.8,
+            "reliability": 0.6172,
+            "contribution": 0.2282,
+            "variance": 0.0563,
+            "conflict_severity": 0.0,
+            "sources": [
+              "applicant_self_report",
+              "bank_statements"
+            ],
+            "obs_ids": [
+              "O9",
+              "O6"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          }
+        ]
+      },
+      "reasoning_path": [
+        {
+          "step": 1,
+          "op": "INGEST",
+          "ref": "obs:O1",
+          "text": "credit_bureau reported credit_score=710 (age 4d, effective reliability 0.91)"
+        },
+        {
+          "step": 2,
+          "op": "INGEST",
+          "ref": "obs:O2",
+          "text": "bank_statements reported income_monthly=5400 (age 4d, effective reliability 0.87)"
+        },
+        {
+          "step": 3,
+          "op": "INGEST",
+          "ref": "obs:O3",
+          "text": "credit_bureau reported debt_ratio=0.24 (age 4d, effective reliability 0.91)"
+        },
+        {
+          "step": 4,
+          "op": "INGEST",
+          "ref": "obs:O4",
+          "text": "kyc_provider reported identity_verified=True (age 1d, effective reliability 0.95)"
+        },
+        {
+          "step": 5,
+          "op": "INGEST",
+          "ref": "obs:O5",
+          "text": "kyc_provider reported sanctions_hit=True (age 1d, effective reliability 0.95)"
+        },
+        {
+          "step": 6,
+          "op": "INGEST",
+          "ref": "obs:O6",
+          "text": "applicant_self_report reported requested_amount=45000 (age 2d, effective reliability 0.62)"
+        },
+        {
+          "step": 7,
+          "op": "INGEST",
+          "ref": "obs:O7",
+          "text": "applicant_self_report reported employment_years=6 (age 2d, effective reliability 0.62)"
+        },
+        {
+          "step": 8,
+          "op": "INGEST",
+          "ref": "obs:O8",
+          "text": "credit_bureau reported prior_defaults=0 (age 4d, effective reliability 0.91)"
+        },
+        {
+          "step": 9,
+          "op": "INGEST",
+          "ref": "obs:O9",
+          "text": "bank_statements reported collateral_value=45000 (age 4d, effective reliability 0.87)"
+        },
+        {
+          "step": 10,
+          "op": "RESOLVE",
+          "ref": "feat:credit_score",
+          "text": "credit_score -> 710.0 via single_source (reliability 0.91, conflict 0.00)"
+        },
+        {
+          "step": 11,
+          "op": "RESOLVE",
+          "ref": "feat:income_monthly",
+          "text": "income_monthly -> 5400.0 via single_source (reliability 0.87, conflict 0.00)"
+        },
+        {
+          "step": 12,
+          "op": "RESOLVE",
+          "ref": "feat:debt_ratio",
+          "text": "debt_ratio -> 0.24 via single_source (reliability 0.91, conflict 0.00)"
+        },
+        {
+          "step": 13,
+          "op": "RESOLVE",
+          "ref": "feat:identity_verified",
+          "text": "identity_verified -> True via single_source (reliability 0.95, conflict 0.00)"
+        },
+        {
+          "step": 14,
+          "op": "RESOLVE",
+          "ref": "feat:sanctions_hit",
+          "text": "sanctions_hit -> True via single_source (reliability 0.95, conflict 0.00)"
+        },
+        {
+          "step": 15,
+          "op": "RESOLVE",
+          "ref": "feat:requested_amount",
+          "text": "requested_amount -> 45000.0 via single_source (reliability 0.62, conflict 0.00)"
+        },
+        {
+          "step": 16,
+          "op": "RESOLVE",
+          "ref": "feat:employment_years",
+          "text": "employment_years -> 6.0 via single_source (reliability 0.62, conflict 0.00)"
+        },
+        {
+          "step": 17,
+          "op": "RESOLVE",
+          "ref": "feat:prior_defaults",
+          "text": "prior_defaults -> 0.0 via single_source (reliability 0.91, conflict 0.00)"
+        },
+        {
+          "step": 18,
+          "op": "RESOLVE",
+          "ref": "feat:collateral_value",
+          "text": "collateral_value -> 45000.0 via single_source (reliability 0.87, conflict 0.00)"
+        },
+        {
+          "step": 19,
+          "op": "DERIVE",
+          "ref": "feat:collateral_ratio",
+          "text": "collateral_ratio -> 1.0 via derived (reliability 0.62, conflict 0.00)"
+        },
+        {
+          "step": 20,
+          "op": "SCORE",
+          "ref": "feat:credit_score",
+          "text": "credit_score: signal +0.42 x weight 1.60 x reliability 0.91 = +0.608 log-odds"
+        },
+        {
+          "step": 21,
+          "op": "SCORE",
+          "ref": "feat:debt_ratio",
+          "text": "debt_ratio: signal +0.55 x weight 1.30 x reliability 0.91 = +0.646 log-odds"
+        },
+        {
+          "step": 22,
+          "op": "SCORE",
+          "ref": "feat:income_monthly",
+          "text": "income_monthly: signal +0.18 x weight 1.00 x reliability 0.87 = +0.157 log-odds"
+        },
+        {
+          "step": 23,
+          "op": "SCORE",
+          "ref": "feat:employment_years",
+          "text": "employment_years: signal +0.82 x weight 0.70 x reliability 0.62 = +0.356 log-odds"
+        },
+        {
+          "step": 24,
+          "op": "SCORE",
+          "ref": "feat:prior_defaults",
+          "text": "prior_defaults: signal -0.00 x weight 1.50 x reliability 0.91 = -0.000 log-odds"
+        },
+        {
+          "step": 25,
+          "op": "SCORE",
+          "ref": "feat:collateral_ratio",
+          "text": "collateral_ratio: signal +0.46 x weight 0.80 x reliability 0.62 = +0.228 log-odds"
+        },
+        {
+          "step": 26,
+          "op": "AGGREGATE",
+          "ref": "model",
+          "text": "bias +0.60 + evidence = logit +2.595; uncertainty sd 0.37 shrinks it x0.97; calibrated p(good)=0.926 [0.89, 0.96]"
+        },
+        {
+          "step": 27,
+          "op": "MODEL_RECOMMEND",
+          "ref": "model",
+          "text": "model recommends APPROVE (p_good>=approve_thr and pessimistic bound>=floor)"
+        },
+        {
+          "step": 28,
+          "op": "POLICY",
+          "ref": "policy:P-001",
+          "text": "P-001 SANCTIONS_BLOCK fired -> DENY (sanctions_hit=True)"
+        },
+        {
+          "step": 29,
+          "op": "DECIDE",
+          "ref": "decision:SANC-002",
+          "text": "final decision DENY decided by policy:P-001"
+        }
+      ],
+      "conflicts": [],
+      "missing_information": [],
+      "uncertainty": {
+        "logit": 2.5952,
+        "logit_sd": 0.3737,
+        "shrink": 0.9737,
+        "p_good": 0.926,
+        "p_good_interval_80": [
+          0.8925,
+          0.9558
+        ],
+        "data_completeness": 1.0,
+        "max_source_conflict": 0.0,
+        "mean_source_reliability": 0.8454
+      },
+      "confidence": {
+        "model_leans": "good",
+        "model_confidence": 0.926,
+        "decision_confidence": 1.0,
+        "calibration": {
+          "a": 1.0,
+          "b": 0.0
+        }
+      },
+      "policy": {
+        "evaluations": [
+          {
+            "policy_id": "P-001",
+            "name": "SANCTIONS_BLOCK",
+            "effect": "DENY",
+            "triggered": true,
+            "blocks_deny": false,
+            "detail": "sanctions_hit=True"
+          },
+          {
+            "policy_id": "P-002",
+            "name": "SCREENING_REQUIRED",
+            "effect": "ESCALATE",
+            "triggered": false,
+            "blocks_deny": true,
+            "detail": "sanctions screening result absent"
+          },
+          {
+            "policy_id": "P-003",
+            "name": "IDENTITY_REQUIRED",
+            "effect": "ESCALATE",
+            "triggered": false,
+            "blocks_deny": true,
+            "detail": "identity_verified=True"
+          },
+          {
+            "policy_id": "P-004",
+            "name": "AMOUNT_LIMIT",
+            "effect": "ESCALATE",
+            "triggered": false,
+            "blocks_deny": false,
+            "detail": "requested_amount=45000.0 limit=250000"
+          },
+          {
+            "policy_id": "P-005",
+            "name": "REPEAT_DEFAULTER",
+            "effect": "DENY",
+            "triggered": false,
+            "blocks_deny": false,
+            "detail": "prior_defaults=0.0"
+          },
+          {
+            "policy_id": "P-006",
+            "name": "CRITICAL_CONFLICT_GATE",
+            "effect": "ESCALATE",
+            "triggered": false,
+            "blocks_deny": true,
+            "detail": "critical conflicts on []"
+          },
+          {
+            "policy_id": "P-007",
+            "name": "DATA_SUFFICIENCY",
+            "effect": "ESCALATE",
+            "triggered": false,
+            "blocks_deny": true,
+            "detail": "missing required=[]"
+          }
+        ],
+        "binding": [
+          "P-001"
+        ]
+      },
+      "decision": {
+        "action": "DENY",
+        "model_action": "APPROVE",
+        "decided_by": "policy:P-001",
+        "reason": "p_good>=approve_thr and pessimistic bound>=floor"
+      },
+      "graph": {
+        "nodes": [
+          {
+            "id": "decision:SANC-002",
+            "type": "DECISION",
+            "label": "DENY (p_good=0.93)"
+          },
+          {
+            "id": "src:credit_bureau",
+            "type": "SOURCE",
+            "label": "credit_bureau",
+            "reliability": 0.92
+          },
+          {
+            "id": "obs:O1",
+            "type": "OBSERVATION",
+            "label": "credit_score=710",
+            "feature": "credit_score",
+            "value": 710,
+            "age_days": 4,
+            "eff_reliability": 0.9116
+          },
+          {
+            "id": "src:bank_statements",
+            "type": "SOURCE",
+            "label": "bank_statements",
+            "reliability": 0.88
+          },
+          {
+            "id": "obs:O2",
+            "type": "OBSERVATION",
+            "label": "income_monthly=5400",
+            "feature": "income_monthly",
+            "value": 5400,
+            "age_days": 4,
+            "eff_reliability": 0.872
+          },
+          {
+            "id": "obs:O3",
+            "type": "OBSERVATION",
+            "label": "debt_ratio=0.24",
+            "feature": "debt_ratio",
+            "value": 0.24,
+            "age_days": 4,
+            "eff_reliability": 0.9116
+          },
+          {
+            "id": "src:kyc_provider",
+            "type": "SOURCE",
+            "label": "kyc_provider",
+            "reliability": 0.95
+          },
+          {
+            "id": "obs:O4",
+            "type": "OBSERVATION",
+            "label": "identity_verified=True",
+            "feature": "identity_verified",
+            "value": true,
+            "age_days": 1,
+            "eff_reliability": 0.9478
+          },
+          {
+            "id": "obs:O5",
+            "type": "OBSERVATION",
+            "label": "sanctions_hit=True",
+            "feature": "sanctions_hit",
+            "value": true,
+            "age_days": 1,
+            "eff_reliability": 0.9478
+          },
+          {
+            "id": "src:applicant_self_report",
+            "type": "SOURCE",
+            "label": "applicant_self_report",
+            "reliability": 0.62
+          },
+          {
+            "id": "obs:O6",
+            "type": "OBSERVATION",
+            "label": "requested_amount=45000",
+            "feature": "requested_amount",
+            "value": 45000,
+            "age_days": 2,
+            "eff_reliability": 0.6172
+          },
+          {
+            "id": "obs:O7",
+            "type": "OBSERVATION",
+            "label": "employment_years=6",
+            "feature": "employment_years",
+            "value": 6,
+            "age_days": 2,
+            "eff_reliability": 0.6172
+          },
+          {
+            "id": "obs:O8",
+            "type": "OBSERVATION",
+            "label": "prior_defaults=0",
+            "feature": "prior_defaults",
+            "value": 0,
+            "age_days": 4,
+            "eff_reliability": 0.9116
+          },
+          {
+            "id": "obs:O9",
+            "type": "OBSERVATION",
+            "label": "collateral_value=45000",
+            "feature": "collateral_value",
+            "value": 45000,
+            "age_days": 4,
+            "eff_reliability": 0.872
+          },
+          {
+            "id": "feat:credit_score",
+            "type": "FEATURE",
+            "label": "credit_score=710.0",
+            "value": 710.0,
+            "reliability": 0.9116,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:income_monthly",
+            "type": "FEATURE",
+            "label": "income_monthly=5400.0",
+            "value": 5400.0,
+            "reliability": 0.872,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:debt_ratio",
+            "type": "FEATURE",
+            "label": "debt_ratio=0.24",
+            "value": 0.24,
+            "reliability": 0.9116,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:identity_verified",
+            "type": "FEATURE",
+            "label": "identity_verified=True",
+            "value": true,
+            "reliability": 0.9478,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:sanctions_hit",
+            "type": "FEATURE",
+            "label": "sanctions_hit=True",
+            "value": true,
+            "reliability": 0.9478,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:requested_amount",
+            "type": "FEATURE",
+            "label": "requested_amount=45000.0",
+            "value": 45000.0,
+            "reliability": 0.6172,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:employment_years",
+            "type": "FEATURE",
+            "label": "employment_years=6.0",
+            "value": 6.0,
+            "reliability": 0.6172,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:prior_defaults",
+            "type": "FEATURE",
+            "label": "prior_defaults=0.0",
+            "value": 0.0,
+            "reliability": 0.9116,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:collateral_value",
+            "type": "FEATURE",
+            "label": "collateral_value=45000.0",
+            "value": 45000.0,
+            "reliability": 0.872,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:collateral_ratio",
+            "type": "FEATURE",
+            "label": "collateral_ratio=1.0",
+            "value": 1.0,
+            "reliability": 0.6172,
+            "method": "derived"
+          },
+          {
+            "id": "policy:P-001",
+            "type": "POLICY",
+            "label": "P-001 SANCTIONS_BLOCK"
+          }
+        ],
+        "edges": [
+          {
+            "from": "obs:O1",
+            "to": "src:credit_bureau",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O1",
+            "to": "feat:credit_score",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O2",
+            "to": "src:bank_statements",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O2",
+            "to": "feat:income_monthly",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O3",
+            "to": "src:credit_bureau",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O3",
+            "to": "feat:debt_ratio",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O4",
+            "to": "src:kyc_provider",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O4",
+            "to": "feat:identity_verified",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O5",
+            "to": "src:kyc_provider",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O5",
+            "to": "feat:sanctions_hit",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O6",
+            "to": "src:applicant_self_report",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O6",
+            "to": "feat:requested_amount",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O7",
+            "to": "src:applicant_self_report",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O7",
+            "to": "feat:employment_years",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O8",
+            "to": "src:credit_bureau",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O8",
+            "to": "feat:prior_defaults",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O9",
+            "to": "src:bank_statements",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O9",
+            "to": "feat:collateral_value",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "feat:collateral_value",
+            "to": "feat:collateral_ratio",
+            "rel": "DERIVED_FROM"
+          },
+          {
+            "from": "feat:requested_amount",
+            "to": "feat:collateral_ratio",
+            "rel": "DERIVED_FROM"
+          },
+          {
+            "from": "feat:credit_score",
+            "to": "decision:SANC-002",
+            "rel": "SUPPORTS",
+            "weight": 0.6078
+          },
+          {
+            "from": "feat:debt_ratio",
+            "to": "decision:SANC-002",
+            "rel": "SUPPORTS",
+            "weight": 0.6464
+          },
+          {
+            "from": "feat:income_monthly",
+            "to": "decision:SANC-002",
+            "rel": "SUPPORTS",
+            "weight": 0.1572
+          },
+          {
+            "from": "feat:employment_years",
+            "to": "decision:SANC-002",
+            "rel": "SUPPORTS",
+            "weight": 0.3556
+          },
+          {
+            "from": "feat:prior_defaults",
+            "to": "decision:SANC-002",
+            "rel": "SUPPORTS",
+            "weight": -0.0
+          },
+          {
+            "from": "feat:collateral_ratio",
+            "to": "decision:SANC-002",
+            "rel": "SUPPORTS",
+            "weight": 0.2282
+          },
+          {
+            "from": "policy:P-001",
+            "to": "decision:SANC-002",
+            "rel": "CONSTRAINS",
+            "effect": "DENY"
+          }
+        ]
+      },
+      "replay_digest": "283af9c686648e87fbeb2dc1daa4dbaf20ea04ba8fee207f4ed693f9e5b98af2",
+      "trace_id": "TR-2338b81e55967aa1"
+    },
+    "DEMO-001": {
+      "schema": "trustchain.trace/1.0",
+      "case_id": "DEMO-001",
+      "created_at": "2026-12-03T16:52:31.309+00:00",
+      "model_version": 1,
+      "model_snapshot": {
+        "version": 1,
+        "weights": {
+          "credit_score": 1.6,
+          "debt_ratio": 1.3,
+          "income_monthly": 1.0,
+          "employment_years": 0.7,
+          "prior_defaults": 1.5,
+          "collateral_ratio": 0.8
+        },
+        "bias": 0.6,
+        "cal_a": 1.0,
+        "cal_b": 0.0,
+        "source_reliability": {
+          "credit_bureau": 0.92,
+          "bank_statements": 0.88,
+          "kyc_provider": 0.95,
+          "applicant_self_report": 0.62,
+          "third_party_scorer": 0.78
+        }
+      },
+      "config_snapshot": {
+        "approve_thr": 0.62,
+        "p_lo_floor": 0.5,
+        "deny_thr": 0.38,
+        "z_interval": 1.2816,
+        "halflife_days": 90.0,
+        "default_reliability": 0.5,
+        "missing_var": 0.35,
+        "max_amount_auto": 250000.0,
+        "critical_conflict": 0.6,
+        "lr_weights": 0.1,
+        "lr_calib": 0.015,
+        "l2_to_prior": 0.0005,
+        "attribution_trigger": 0.6
+      },
+      "inputs": {
+        "observations": [
+          {
+            "obs_id": "O1",
+            "feature": "credit_score",
+            "value": 655,
+            "source": "credit_bureau",
+            "age_days": 12
+          },
+          {
+            "obs_id": "O2",
+            "feature": "credit_score",
+            "value": 735,
+            "source": "third_party_scorer",
+            "age_days": 40
+          },
+          {
+            "obs_id": "O3",
+            "feature": "income_monthly",
+            "value": 4300,
+            "source": "bank_statements",
+            "age_days": 8
+          },
+          {
+            "obs_id": "O4",
+            "feature": "income_monthly",
+            "value": 8800,
+            "source": "applicant_self_report",
+            "age_days": 2
+          },
+          {
+            "obs_id": "O5",
+            "feature": "debt_ratio",
+            "value": 0.31,
+            "source": "credit_bureau",
+            "age_days": 12
+          },
+          {
+            "obs_id": "O6",
+            "feature": "employment_years",
+            "value": 6,
+            "source": "applicant_self_report",
+            "age_days": 2
+          },
+          {
+            "obs_id": "O7",
+            "feature": "prior_defaults",
+            "value": 0,
+            "source": "credit_bureau",
+            "age_days": 12
+          },
+          {
+            "obs_id": "O8",
+            "feature": "requested_amount",
+            "value": 90000,
+            "source": "applicant_self_report",
+            "age_days": 2
+          },
+          {
+            "obs_id": "O9",
+            "feature": "identity_verified",
+            "value": true,
+            "source": "kyc_provider",
+            "age_days": 1
+          },
+          {
+            "obs_id": "O10",
+            "feature": "sanctions_hit",
+            "value": false,
+            "source": "kyc_provider",
+            "age_days": 1
+          }
+        ],
+        "context": {
+          "product": "SMB term loan",
+          "channel": "online",
+          "scenario": "conflict_escalation"
+        }
+      },
+      "evidence": {
+        "observations": [
+          {
+            "obs_id": "O1",
+            "feature": "credit_score",
+            "value": 655,
+            "source": "credit_bureau",
+            "age_days": 12,
+            "base_reliability": 0.92,
+            "freshness": 0.9117,
+            "eff_reliability": 0.8956
+          },
+          {
+            "obs_id": "O2",
+            "feature": "credit_score",
+            "value": 735,
+            "source": "third_party_scorer",
+            "age_days": 40,
+            "base_reliability": 0.78,
+            "freshness": 0.7349,
+            "eff_reliability": 0.718
+          },
+          {
+            "obs_id": "O3",
+            "feature": "income_monthly",
+            "value": 4300,
+            "source": "bank_statements",
+            "age_days": 8,
+            "base_reliability": 0.88,
+            "freshness": 0.9402,
+            "eff_reliability": 0.8642
+          },
+          {
+            "obs_id": "O4",
+            "feature": "income_monthly",
+            "value": 8800,
+            "source": "applicant_self_report",
+            "age_days": 2,
+            "base_reliability": 0.62,
+            "freshness": 0.9847,
+            "eff_reliability": 0.6172
+          },
+          {
+            "obs_id": "O5",
+            "feature": "debt_ratio",
+            "value": 0.31,
+            "source": "credit_bureau",
+            "age_days": 12,
+            "base_reliability": 0.92,
+            "freshness": 0.9117,
+            "eff_reliability": 0.8956
+          },
+          {
+            "obs_id": "O6",
+            "feature": "employment_years",
+            "value": 6,
+            "source": "applicant_self_report",
+            "age_days": 2,
+            "base_reliability": 0.62,
+            "freshness": 0.9847,
+            "eff_reliability": 0.6172
+          },
+          {
+            "obs_id": "O7",
+            "feature": "prior_defaults",
+            "value": 0,
+            "source": "credit_bureau",
+            "age_days": 12,
+            "base_reliability": 0.92,
+            "freshness": 0.9117,
+            "eff_reliability": 0.8956
+          },
+          {
+            "obs_id": "O8",
+            "feature": "requested_amount",
+            "value": 90000,
+            "source": "applicant_self_report",
+            "age_days": 2,
+            "base_reliability": 0.62,
+            "freshness": 0.9847,
+            "eff_reliability": 0.6172
+          },
+          {
+            "obs_id": "O9",
+            "feature": "identity_verified",
+            "value": true,
+            "source": "kyc_provider",
+            "age_days": 1,
+            "base_reliability": 0.95,
+            "freshness": 0.9923,
+            "eff_reliability": 0.9478
+          },
+          {
+            "obs_id": "O10",
+            "feature": "sanctions_hit",
+            "value": false,
+            "source": "kyc_provider",
+            "age_days": 1,
+            "base_reliability": 0.95,
+            "freshness": 0.9923,
+            "eff_reliability": 0.9478
+          }
+        ],
+        "unknown_features": [],
+        "resolved_features": {
+          "credit_score": {
+            "feature": "credit_score",
+            "sources": [
+              "credit_bureau",
+              "third_party_scorer"
+            ],
+            "obs_ids": [
+              "O1",
+              "O2"
+            ],
+            "value": 690.5955,
+            "reliability": 0.6051,
+            "conflict_severity": 0.5,
+            "method": "reliability_weighted_mean_with_conflict"
+          },
+          "income_monthly": {
+            "feature": "income_monthly",
+            "sources": [
+              "applicant_self_report",
+              "bank_statements"
+            ],
+            "obs_ids": [
+              "O3",
+              "O4"
+            ],
+            "value": 6174.74,
+            "reliability": 0.4524,
+            "conflict_severity": 0.7784,
+            "method": "reliability_weighted_mean_with_conflict"
+          },
+          "debt_ratio": {
+            "feature": "debt_ratio",
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O5"
+            ],
+            "value": 0.31,
+            "reliability": 0.8956,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "employment_years": {
+            "feature": "employment_years",
+            "sources": [
+              "applicant_self_report"
+            ],
+            "obs_ids": [
+              "O6"
+            ],
+            "value": 6.0,
+            "reliability": 0.6172,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "prior_defaults": {
+            "feature": "prior_defaults",
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O7"
+            ],
+            "value": 0.0,
+            "reliability": 0.8956,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "requested_amount": {
+            "feature": "requested_amount",
+            "sources": [
+              "applicant_self_report"
+            ],
+            "obs_ids": [
+              "O8"
+            ],
+            "value": 90000.0,
+            "reliability": 0.6172,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "identity_verified": {
+            "feature": "identity_verified",
+            "sources": [
+              "kyc_provider"
+            ],
+            "obs_ids": [
+              "O9"
+            ],
+            "value": true,
+            "reliability": 0.9478,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          },
+          "sanctions_hit": {
+            "feature": "sanctions_hit",
+            "sources": [
+              "kyc_provider"
+            ],
+            "obs_ids": [
+              "O10"
+            ],
+            "value": false,
+            "reliability": 0.9478,
+            "conflict_severity": 0.0,
+            "method": "single_source"
+          }
+        },
+        "contributions": [
+          {
+            "feature": "credit_score",
+            "value": 690.5955,
+            "signal": 0.255,
+            "weight": 1.6,
+            "reliability": 0.6051,
+            "contribution": 0.2468,
+            "variance": 0.6235,
+            "conflict_severity": 0.5,
+            "sources": [
+              "credit_bureau",
+              "third_party_scorer"
+            ],
+            "obs_ids": [
+              "O1",
+              "O2"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          },
+          {
+            "feature": "debt_ratio",
+            "value": 0.31,
+            "signal": 0.2273,
+            "weight": 1.3,
+            "reliability": 0.8956,
+            "contribution": 0.2646,
+            "variance": 0.011,
+            "conflict_severity": 0.0,
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O5"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          },
+          {
+            "feature": "income_monthly",
+            "value": 6174.74,
+            "signal": 0.3062,
+            "weight": 1.0,
+            "reliability": 0.4524,
+            "contribution": 0.1385,
+            "variance": 0.4134,
+            "conflict_severity": 0.7784,
+            "sources": [
+              "applicant_self_report",
+              "bank_statements"
+            ],
+            "obs_ids": [
+              "O3",
+              "O4"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          },
+          {
+            "feature": "employment_years",
+            "value": 6.0,
+            "signal": 0.8232,
+            "weight": 0.7,
+            "reliability": 0.6172,
+            "contribution": 0.3556,
+            "variance": 0.0431,
+            "conflict_severity": 0.0,
+            "sources": [
+              "applicant_self_report"
+            ],
+            "obs_ids": [
+              "O6"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          },
+          {
+            "feature": "prior_defaults",
+            "value": 0.0,
+            "signal": -0.0,
+            "weight": 1.5,
+            "reliability": 0.8956,
+            "contribution": -0.0,
+            "variance": 0.0147,
+            "conflict_severity": 0.0,
+            "sources": [
+              "credit_bureau"
+            ],
+            "obs_ids": [
+              "O7"
+            ],
+            "effect": "SUPPORTS_APPROVAL"
+          }
+        ]
+      },
+      "reasoning_path": [
+        {
+          "step": 1,
+          "op": "INGEST",
+          "ref": "obs:O1",
+          "text": "credit_bureau reported credit_score=655 (age 12d, effective reliability 0.90)"
+        },
+        {
+          "step": 2,
+          "op": "INGEST",
+          "ref": "obs:O2",
+          "text": "third_party_scorer reported credit_score=735 (age 40d, effective reliability 0.72)"
+        },
+        {
+          "step": 3,
+          "op": "INGEST",
+          "ref": "obs:O3",
+          "text": "bank_statements reported income_monthly=4300 (age 8d, effective reliability 0.86)"
+        },
+        {
+          "step": 4,
+          "op": "INGEST",
+          "ref": "obs:O4",
+          "text": "applicant_self_report reported income_monthly=8800 (age 2d, effective reliability 0.62)"
+        },
+        {
+          "step": 5,
+          "op": "INGEST",
+          "ref": "obs:O5",
+          "text": "credit_bureau reported debt_ratio=0.31 (age 12d, effective reliability 0.90)"
+        },
+        {
+          "step": 6,
+          "op": "INGEST",
+          "ref": "obs:O6",
+          "text": "applicant_self_report reported employment_years=6 (age 2d, effective reliability 0.62)"
+        },
+        {
+          "step": 7,
+          "op": "INGEST",
+          "ref": "obs:O7",
+          "text": "credit_bureau reported prior_defaults=0 (age 12d, effective reliability 0.90)"
+        },
+        {
+          "step": 8,
+          "op": "INGEST",
+          "ref": "obs:O8",
+          "text": "applicant_self_report reported requested_amount=90000 (age 2d, effective reliability 0.62)"
+        },
+        {
+          "step": 9,
+          "op": "INGEST",
+          "ref": "obs:O9",
+          "text": "kyc_provider reported identity_verified=True (age 1d, effective reliability 0.95)"
+        },
+        {
+          "step": 10,
+          "op": "INGEST",
+          "ref": "obs:O10",
+          "text": "kyc_provider reported sanctions_hit=False (age 1d, effective reliability 0.95)"
+        },
+        {
+          "step": 11,
+          "op": "RESOLVE",
+          "ref": "feat:credit_score",
+          "text": "credit_score -> 690.5955 via reliability_weighted_mean_with_conflict (reliability 0.61, conflict 0.50)"
+        },
+        {
+          "step": 12,
+          "op": "RESOLVE",
+          "ref": "feat:income_monthly",
+          "text": "income_monthly -> 6174.74 via reliability_weighted_mean_with_conflict (reliability 0.45, conflict 0.78)"
+        },
+        {
+          "step": 13,
+          "op": "RESOLVE",
+          "ref": "feat:debt_ratio",
+          "text": "debt_ratio -> 0.31 via single_source (reliability 0.90, conflict 0.00)"
+        },
+        {
+          "step": 14,
+          "op": "RESOLVE",
+          "ref": "feat:employment_years",
+          "text": "employment_years -> 6.0 via single_source (reliability 0.62, conflict 0.00)"
+        },
+        {
+          "step": 15,
+          "op": "RESOLVE",
+          "ref": "feat:prior_defaults",
+          "text": "prior_defaults -> 0.0 via single_source (reliability 0.90, conflict 0.00)"
+        },
+        {
+          "step": 16,
+          "op": "RESOLVE",
+          "ref": "feat:requested_amount",
+          "text": "requested_amount -> 90000.0 via single_source (reliability 0.62, conflict 0.00)"
+        },
+        {
+          "step": 17,
+          "op": "RESOLVE",
+          "ref": "feat:identity_verified",
+          "text": "identity_verified -> True via single_source (reliability 0.95, conflict 0.00)"
+        },
+        {
+          "step": 18,
+          "op": "RESOLVE",
+          "ref": "feat:sanctions_hit",
+          "text": "sanctions_hit -> False via single_source (reliability 0.95, conflict 0.00)"
+        },
+        {
+          "step": 19,
+          "op": "CONFLICT",
+          "ref": "feat:credit_score",
+          "text": "source disagreement on credit_score (severity 0.50, resolved via reliability_weighted_mean_with_conflict -> 690.5955)"
+        },
+        {
+          "step": 20,
+          "op": "CONFLICT",
+          "ref": "feat:income_monthly",
+          "text": "source disagreement on income_monthly (severity 0.78, resolved via reliability_weighted_mean_with_conflict -> 6174.74)"
+        },
+        {
+          "step": 21,
+          "op": "MISSING",
+          "ref": "missing:collateral_ratio",
+          "text": "missing collateral_ratio (expected swing +/-0.47 logit)"
+        },
+        {
+          "step": 22,
+          "op": "SCORE",
+          "ref": "feat:credit_score",
+          "text": "credit_score: signal +0.26 x weight 1.60 x reliability 0.61 = +0.247 log-odds"
+        },
+        {
+          "step": 23,
+          "op": "SCORE",
+          "ref": "feat:debt_ratio",
+          "text": "debt_ratio: signal +0.23 x weight 1.30 x reliability 0.90 = +0.265 log-odds"
+        },
+        {
+          "step": 24,
+          "op": "SCORE",
+          "ref": "feat:income_monthly",
+          "text": "income_monthly: signal +0.31 x weight 1.00 x reliability 0.45 = +0.139 log-odds"
+        },
+        {
+          "step": 25,
+          "op": "SCORE",
+          "ref": "feat:employment_years",
+          "text": "employment_years: signal +0.82 x weight 0.70 x reliability 0.62 = +0.356 log-odds"
+        },
+        {
+          "step": 26,
+          "op": "SCORE",
+          "ref": "feat:prior_defaults",
+          "text": "prior_defaults: signal -0.00 x weight 1.50 x reliability 0.90 = -0.000 log-odds"
+        },
+        {
+          "step": 27,
+          "op": "AGGREGATE",
+          "ref": "model",
+          "text": "bias +0.60 + evidence = logit +1.606; uncertainty sd 1.15 shrinks it x0.81; calibrated p(good)=0.786 [0.53, 0.96]"
+        },
+        {
+          "step": 28,
+          "op": "MODEL_RECOMMEND",
+          "ref": "model",
+          "text": "model recommends APPROVE (p_good>=approve_thr and pessimistic bound>=floor)"
+        },
+        {
+          "step": 29,
+          "op": "POLICY",
+          "ref": "policy:P-006",
+          "text": "P-006 CRITICAL_CONFLICT_GATE fired -> ESCALATE (critical conflicts on ['income_monthly'])"
+        },
+        {
+          "step": 30,
+          "op": "DECIDE",
+          "ref": "decision:DEMO-001",
+          "text": "final decision ESCALATE decided by policy:P-006"
+        }
+      ],
+      "conflicts": [
+        {
+          "type": "SOURCE_DISAGREEMENT",
+          "feature": "credit_score",
+          "severity": 0.5,
+          "spread": 80.0,
+          "observations": [
+            {
+              "obs_id": "O1",
+              "source": "credit_bureau",
+              "value": 655,
+              "eff_reliability": 0.8956
+            },
+            {
+              "obs_id": "O2",
+              "source": "third_party_scorer",
+              "value": 735,
+              "eff_reliability": 0.718
+            }
+          ],
+          "resolution": "reliability_weighted_mean_with_conflict",
+          "resolved_value": 690.5955
+        },
+        {
+          "type": "SOURCE_DISAGREEMENT",
+          "feature": "income_monthly",
+          "severity": 0.7784,
+          "spread": 4500.0,
+          "observations": [
+            {
+              "obs_id": "O3",
+              "source": "bank_statements",
+              "value": 4300,
+              "eff_reliability": 0.8642
+            },
+            {
+              "obs_id": "O4",
+              "source": "applicant_self_report",
+              "value": 8800,
+              "eff_reliability": 0.6172
+            }
+          ],
+          "resolution": "reliability_weighted_mean_with_conflict",
+          "resolved_value": 6174.74
+        }
+      ],
+      "missing_information": [
+        {
+          "field": "collateral_ratio",
+          "required": false,
+          "model_weight": 0.8,
+          "expected_logit_swing": 0.4733,
+          "variance_added": 0.224
+        }
+      ],
+      "uncertainty": {
+        "logit": 1.6056,
+        "logit_sd": 1.1532,
+        "shrink": 0.8105,
+        "p_good": 0.7861,
+        "p_good_interval_80": [
+          0.5319,
+          0.9562
+        ],
+        "data_completeness": 0.9192,
+        "max_source_conflict": 0.7784,
+        "mean_source_reliability": 0.8016
+      },
+      "confidence": {
+        "model_leans": "good",
+        "model_confidence": 0.7861,
+        "decision_confidence": 1.0,
+        "calibration": {
+          "a": 1.0,
+          "b": 0.0
+        }
+      },
+      "policy": {
+        "evaluations": [
+          {
+            "policy_id": "P-001",
+            "name": "SANCTIONS_BLOCK",
+            "effect": "DENY",
+            "triggered": false,
+            "blocks_deny": false,
+            "detail": "sanctions_hit=False"
+          },
+          {
+            "policy_id": "P-002",
+            "name": "SCREENING_REQUIRED",
+            "effect": "ESCALATE",
+            "triggered": false,
+            "blocks_deny": true,
+            "detail": "sanctions screening result absent"
+          },
+          {
+            "policy_id": "P-003",
+            "name": "IDENTITY_REQUIRED",
+            "effect": "ESCALATE",
+            "triggered": false,
+            "blocks_deny": true,
+            "detail": "identity_verified=True"
+          },
+          {
+            "policy_id": "P-004",
+            "name": "AMOUNT_LIMIT",
+            "effect": "ESCALATE",
+            "triggered": false,
+            "blocks_deny": false,
+            "detail": "requested_amount=90000.0 limit=250000"
+          },
+          {
+            "policy_id": "P-005",
+            "name": "REPEAT_DEFAULTER",
+            "effect": "DENY",
+            "triggered": false,
+            "blocks_deny": false,
+            "detail": "prior_defaults=0.0"
+          },
+          {
+            "policy_id": "P-006",
+            "name": "CRITICAL_CONFLICT_GATE",
+            "effect": "ESCALATE",
+            "triggered": true,
+            "blocks_deny": true,
+            "detail": "critical conflicts on ['income_monthly']"
+          },
+          {
+            "policy_id": "P-007",
+            "name": "DATA_SUFFICIENCY",
+            "effect": "ESCALATE",
+            "triggered": false,
+            "blocks_deny": true,
+            "detail": "missing required=[]"
+          }
+        ],
+        "binding": [
+          "P-006"
+        ]
+      },
+      "decision": {
+        "action": "ESCALATE",
+        "model_action": "APPROVE",
+        "decided_by": "policy:P-006",
+        "reason": "p_good>=approve_thr and pessimistic bound>=floor"
+      },
+      "graph": {
+        "nodes": [
+          {
+            "id": "decision:DEMO-001",
+            "type": "DECISION",
+            "label": "ESCALATE (p_good=0.79)"
+          },
+          {
+            "id": "src:credit_bureau",
+            "type": "SOURCE",
+            "label": "credit_bureau",
+            "reliability": 0.92
+          },
+          {
+            "id": "obs:O1",
+            "type": "OBSERVATION",
+            "label": "credit_score=655",
+            "feature": "credit_score",
+            "value": 655,
+            "age_days": 12,
+            "eff_reliability": 0.8956
+          },
+          {
+            "id": "src:third_party_scorer",
+            "type": "SOURCE",
+            "label": "third_party_scorer",
+            "reliability": 0.78
+          },
+          {
+            "id": "obs:O2",
+            "type": "OBSERVATION",
+            "label": "credit_score=735",
+            "feature": "credit_score",
+            "value": 735,
+            "age_days": 40,
+            "eff_reliability": 0.718
+          },
+          {
+            "id": "src:bank_statements",
+            "type": "SOURCE",
+            "label": "bank_statements",
+            "reliability": 0.88
+          },
+          {
+            "id": "obs:O3",
+            "type": "OBSERVATION",
+            "label": "income_monthly=4300",
+            "feature": "income_monthly",
+            "value": 4300,
+            "age_days": 8,
+            "eff_reliability": 0.8642
+          },
+          {
+            "id": "src:applicant_self_report",
+            "type": "SOURCE",
+            "label": "applicant_self_report",
+            "reliability": 0.62
+          },
+          {
+            "id": "obs:O4",
+            "type": "OBSERVATION",
+            "label": "income_monthly=8800",
+            "feature": "income_monthly",
+            "value": 8800,
+            "age_days": 2,
+            "eff_reliability": 0.6172
+          },
+          {
+            "id": "obs:O5",
+            "type": "OBSERVATION",
+            "label": "debt_ratio=0.31",
+            "feature": "debt_ratio",
+            "value": 0.31,
+            "age_days": 12,
+            "eff_reliability": 0.8956
+          },
+          {
+            "id": "obs:O6",
+            "type": "OBSERVATION",
+            "label": "employment_years=6",
+            "feature": "employment_years",
+            "value": 6,
+            "age_days": 2,
+            "eff_reliability": 0.6172
+          },
+          {
+            "id": "obs:O7",
+            "type": "OBSERVATION",
+            "label": "prior_defaults=0",
+            "feature": "prior_defaults",
+            "value": 0,
+            "age_days": 12,
+            "eff_reliability": 0.8956
+          },
+          {
+            "id": "obs:O8",
+            "type": "OBSERVATION",
+            "label": "requested_amount=90000",
+            "feature": "requested_amount",
+            "value": 90000,
+            "age_days": 2,
+            "eff_reliability": 0.6172
+          },
+          {
+            "id": "src:kyc_provider",
+            "type": "SOURCE",
+            "label": "kyc_provider",
+            "reliability": 0.95
+          },
+          {
+            "id": "obs:O9",
+            "type": "OBSERVATION",
+            "label": "identity_verified=True",
+            "feature": "identity_verified",
+            "value": true,
+            "age_days": 1,
+            "eff_reliability": 0.9478
+          },
+          {
+            "id": "obs:O10",
+            "type": "OBSERVATION",
+            "label": "sanctions_hit=False",
+            "feature": "sanctions_hit",
+            "value": false,
+            "age_days": 1,
+            "eff_reliability": 0.9478
+          },
+          {
+            "id": "feat:credit_score",
+            "type": "FEATURE",
+            "label": "credit_score=690.5955",
+            "value": 690.5955,
+            "reliability": 0.6051,
+            "method": "reliability_weighted_mean_with_conflict"
+          },
+          {
+            "id": "feat:income_monthly",
+            "type": "FEATURE",
+            "label": "income_monthly=6174.74",
+            "value": 6174.74,
+            "reliability": 0.4524,
+            "method": "reliability_weighted_mean_with_conflict"
+          },
+          {
+            "id": "feat:debt_ratio",
+            "type": "FEATURE",
+            "label": "debt_ratio=0.31",
+            "value": 0.31,
+            "reliability": 0.8956,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:employment_years",
+            "type": "FEATURE",
+            "label": "employment_years=6.0",
+            "value": 6.0,
+            "reliability": 0.6172,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:prior_defaults",
+            "type": "FEATURE",
+            "label": "prior_defaults=0.0",
+            "value": 0.0,
+            "reliability": 0.8956,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:requested_amount",
+            "type": "FEATURE",
+            "label": "requested_amount=90000.0",
+            "value": 90000.0,
+            "reliability": 0.6172,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:identity_verified",
+            "type": "FEATURE",
+            "label": "identity_verified=True",
+            "value": true,
+            "reliability": 0.9478,
+            "method": "single_source"
+          },
+          {
+            "id": "feat:sanctions_hit",
+            "type": "FEATURE",
+            "label": "sanctions_hit=False",
+            "value": false,
+            "reliability": 0.9478,
+            "method": "single_source"
+          },
+          {
+            "id": "missing:collateral_ratio",
+            "type": "MISSING",
+            "label": "MISSING collateral_ratio"
+          },
+          {
+            "id": "policy:P-006",
+            "type": "POLICY",
+            "label": "P-006 CRITICAL_CONFLICT_GATE"
+          }
+        ],
+        "edges": [
+          {
+            "from": "obs:O1",
+            "to": "src:credit_bureau",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O1",
+            "to": "feat:credit_score",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O2",
+            "to": "src:third_party_scorer",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O2",
+            "to": "feat:credit_score",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O3",
+            "to": "src:bank_statements",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O3",
+            "to": "feat:income_monthly",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O4",
+            "to": "src:applicant_self_report",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O4",
+            "to": "feat:income_monthly",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O5",
+            "to": "src:credit_bureau",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O5",
+            "to": "feat:debt_ratio",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O6",
+            "to": "src:applicant_self_report",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O6",
+            "to": "feat:employment_years",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O7",
+            "to": "src:credit_bureau",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O7",
+            "to": "feat:prior_defaults",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O8",
+            "to": "src:applicant_self_report",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O8",
+            "to": "feat:requested_amount",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O9",
+            "to": "src:kyc_provider",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O9",
+            "to": "feat:identity_verified",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O10",
+            "to": "src:kyc_provider",
+            "rel": "PROVIDED_BY"
+          },
+          {
+            "from": "obs:O10",
+            "to": "feat:sanctions_hit",
+            "rel": "RESOLVES_INTO"
+          },
+          {
+            "from": "obs:O1",
+            "to": "obs:O2",
+            "rel": "CONFLICTS_WITH",
+            "severity": 0.5
+          },
+          {
+            "from": "obs:O3",
+            "to": "obs:O4",
+            "rel": "CONFLICTS_WITH",
+            "severity": 0.7784
+          },
+          {
+            "from": "feat:credit_score",
+            "to": "decision:DEMO-001",
+            "rel": "SUPPORTS",
+            "weight": 0.2468
+          },
+          {
+            "from": "feat:debt_ratio",
+            "to": "decision:DEMO-001",
+            "rel": "SUPPORTS",
+            "weight": 0.2646
+          },
+          {
+            "from": "feat:income_monthly",
+            "to": "decision:DEMO-001",
+            "rel": "SUPPORTS",
+            "weight": 0.1385
+          },
+          {
+            "from": "feat:employment_years",
+            "to": "decision:DEMO-001",
+            "rel": "SUPPORTS",
+            "weight": 0.3556
+          },
+          {
+            "from": "feat:prior_defaults",
+            "to": "decision:DEMO-001",
+            "rel": "SUPPORTS",
+            "weight": -0.0
+          },
+          {
+            "from": "missing:collateral_ratio",
+            "to": "decision:DEMO-001",
+            "rel": "MISSING_FOR",
+            "expected_swing": 0.4733
+          },
+          {
+            "from": "policy:P-006",
+            "to": "decision:DEMO-001",
+            "rel": "CONSTRAINS",
+            "effect": "ESCALATE"
+          }
+        ]
+      },
+      "replay_digest": "9534fe95f8180cbef6a578612c72470a5f4b056fbf7eafb33cac54ea15f0867c",
+      "trace_id": "TR-b686f7c91f2ab31f"
+    }
+  },
+  "outcomes": {},
+  "history": []
+}

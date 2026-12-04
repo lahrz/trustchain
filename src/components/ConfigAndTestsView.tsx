@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Play, RotateCcw, Save, XCircle } from 'lucide-react';
-import { motion } from 'motion/react';
 import { api } from '../api/client';
 import type { Config, EngineMeta, SelfTestResult } from '../types/trustchain';
 
@@ -125,11 +124,7 @@ export const ConfigAndTestsView: React.FC<ConfigAndTestsViewProps> = ({
         </div>
 
         {testResult && (
-          <motion.div
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="space-y-4"
-          >
+          <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
               <div className={`inline-flex items-center gap-1.5 font-semibold ${testResult.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>
                 {testResult.ok ? <CheckCircle2 className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
@@ -155,7 +150,7 @@ export const ConfigAndTestsView: React.FC<ConfigAndTestsViewProps> = ({
                 </div>
               ))}
             </div>
-          </motion.div>
+          </div>
         )}
       </div>
 

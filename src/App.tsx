@@ -1,55 +1,115 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
-  FileCheck2,
+  Database,
   FlaskConical,
+  KeyRound,
+  LayoutDashboard,
+  Lock,
   Menu,
   Moon,
   Play,
-  SlidersHorizontal,
+  ShieldCheck,
+  Sparkles,
   Sun,
+  Unlock,
   X,
 } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { api } from './api/client';
-import { AuditLogView } from './components/AuditLogView';
-import { ConfigAndTestsView } from './components/ConfigAndTestsView';
-import { DecisionWorkbench } from './components/DecisionWorkbench';
+import { api, onOperatorAuthRequired } from './api/client';
+import { DashboardView } from './components/DashboardView';
+import { OperatorAccessModal } from './components/OperatorAccessModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
-import { SimulationView } from './components/SimulationView';
 import { useTheme } from './hooks/usePWA';
-import type { CaseBundle, EngineMeta, SimulationResult } from './types/trustchain';
+import type {
+  AccessStatus,
+  CaseBundle,
+  EngineMeta,
+  SimulationResult,
+  SystemHealth,
+} from './types/trustchain';
 
-type WorkspaceTab = 'decisions' | 'simulation' | 'audit' | 'config';
+const DecisionWorkbench = lazy(() =>
+  import('./components/DecisionWorkbench').then((m) => ({ default: m.DecisionWorkbench }))
+);
+const AccountabilityTourView = lazy(() =>
+  import('./components/AccountabilityTourView').then((m) => ({ default: m.AccountabilityTourView }))
+);
+const SimulationView = lazy(() =>
+  import('./components/SimulationView').then((m) => ({ default: m.SimulationView }))
+);
+const ValidationLabView = lazy(() =>
+  import('./components/ValidationLabView').then((m) => ({ default: m.ValidationLabView }))
+);
+const AuditAndGovernanceView = lazy(() =>
+  import('./components/AuditAndGovernanceView').then((m) => ({ default: m.AuditAndGovernanceView }))
+);
 
-const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+type WorkspaceTab = 'dashboard' | 'decisions' | 'showcase' | 'simulation' | 'validation' | 'governance';
+
+const NAV_ITEMS: Array<{
+  id: WorkspaceTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'decisions', label: 'Decisions', icon: Activity },
+  { id: 'showcase', label: 'Showcase', icon: Sparkles },
   { id: 'simulation', label: 'Simulation', icon: FlaskConical },
-  { id: 'audit', label: 'Audit Log', icon: FileCheck2 },
-  { id: 'config', label: 'Config & Tests', icon: SlidersHorizontal },
+  { id: 'validation', label: 'Validation', icon: Database },
+  { id: 'governance', label: 'Governance', icon: ShieldCheck },
 ];
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
-  const [tab, setTab] = useState<WorkspaceTab>('decisions');
+  const [tab, setTab] = useState<WorkspaceTab>('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const [meta, setMeta] = useState<EngineMeta | null>(null);
+  const [health, setHealth] = useState<SystemHealth | null>(null);
+  const [accessStatus, setAccessStatus] = useState<AccessStatus | null>(null);
+  const [operatorModalOpen, setOperatorModalOpen] = useState(false);
+  const [operatorReason, setOperatorReason] = useState<string | null>(null);
+
   const [activeBundle, setActiveBundle] = useState<CaseBundle | null>(null);
+  const [loadingCase, setLoadingCase] = useState(false);
+  const [caseLoadError, setCaseLoadError] = useState<string | null>(null);
+  const [lastRequestedCaseId, setLastRequestedCaseId] = useState<string | null>(null);
+  const caseRequestSeqRef = useRef(0);
   const [simResult, setSimResult] = useState<SimulationResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [runningDemo, setRunningDemo] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const refreshStatus = useCallback(async () => {
+    try {
+      const [h, a] = await Promise.all([api.getHealth(), api.getAccessStatus()]);
+      setHealth(h);
+      setAccessStatus(a);
+    } catch {
+      // non-fatal background telemetry refresh
+    }
+  }, []);
+
   const loadEngineWorkspace = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setCaseLoadError(null);
     try {
-      const m = await api.getMeta();
+      const [m, h, a] = await Promise.all([api.getMeta(), api.getHealth(), api.getAccessStatus()]);
       setMeta(m);
+      setHealth(h);
+      setAccessStatus(a);
       if (m.cases.length > 0) {
-        const latest = await api.getCase(m.cases[0].case_id);
-        setActiveBundle(latest);
+        const firstId = m.cases[0].case_id;
+        setLastRequestedCaseId(firstId);
+        try {
+          const latest = await api.getCase(firstId);
+          setActiveBundle(latest);
+        } catch (caseErr) {
+          setActiveBundle(null);
+          setCaseLoadError(caseErr instanceof Error ? caseErr.message : `Failed to load case ${firstId}`);
+        }
       } else {
         setActiveBundle(null);
       }
@@ -69,8 +129,19 @@ export default function App() {
     void loadEngineWorkspace();
   }, [loadEngineWorkspace]);
 
+  useEffect(() => {
+    return onOperatorAuthRequired((apiErr) => {
+      setOperatorReason(apiErr.message);
+      setOperatorModalOpen(true);
+      void refreshStatus();
+    });
+  }, [refreshStatus]);
+
   const handleCaseUpdate = (bundle: CaseBundle) => {
     setActiveBundle(bundle);
+    setLastRequestedCaseId(bundle.trace.case_id);
+    setCaseLoadError(null);
+    setLoadingCase(false);
     setMeta((prev) => {
       if (!prev) return prev;
       return {
@@ -78,6 +149,8 @@ export default function App() {
         engine_version: bundle.engine_version ?? bundle.snapshot?.version ?? prev.engine_version,
         snapshot: bundle.snapshot ?? prev.snapshot,
         registry: bundle.registry ?? prev.registry,
+        model_registry: bundle.model_registry ?? prev.model_registry,
+        dashboard: bundle.dashboard ?? prev.dashboard,
         cases: bundle.cases ?? prev.cases,
         metrics: bundle.metrics ?? prev.metrics,
         log_entries: bundle.log_entries ?? prev.log_entries,
@@ -85,24 +158,45 @@ export default function App() {
         log_verify: bundle.log_verify ?? prev.log_verify,
       };
     });
+    void refreshStatus();
   };
+
+  const handleSelectCaseId = useCallback(async (caseId: string) => {
+    const seq = ++caseRequestSeqRef.current;
+    setLastRequestedCaseId(caseId);
+    setCaseLoadError(null);
+    setLoadingCase(true);
+    setTab('decisions');
+    setMobileNavOpen(false);
+    try {
+      const b = await api.getCase(caseId);
+      if (caseRequestSeqRef.current !== seq) return;
+      setActiveBundle(b);
+    } catch (err) {
+      if (caseRequestSeqRef.current !== seq) return;
+      setCaseLoadError(err instanceof Error ? err.message : `Failed to load case ${caseId}`);
+    } finally {
+      if (caseRequestSeqRef.current === seq) {
+        setLoadingCase(false);
+      }
+    }
+  }, []);
 
   const handleMetaUpdated = (nextMeta: EngineMeta) => {
     setMeta(nextMeta);
-    setActiveBundle((prev) => {
-      if (!prev) return null;
-      const stillExists = nextMeta.cases.some((c) => c.case_id === prev.trace.case_id);
-      return stillExists ? prev : null;
-    });
-  };
-
-  const handleSelectCaseId = async (caseId: string) => {
-    try {
-      const b = await api.getCase(caseId);
-      setActiveBundle(b);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load case');
+    setCaseLoadError(null);
+    if (nextMeta.cases.length === 0) {
+      setActiveBundle(null);
+      setLastRequestedCaseId(null);
+    } else if (!activeBundle || !nextMeta.cases.some((c) => c.case_id === activeBundle.trace.case_id)) {
+      const targetId = nextMeta.cases[0].case_id;
+      setLastRequestedCaseId(targetId);
+      void api.getCase(targetId).then((b) => setActiveBundle(b)).catch((err) => {
+        setActiveBundle(null);
+        setCaseLoadError(err instanceof Error ? err.message : `Failed to load case ${targetId}`);
+      });
     }
+    void refreshStatus();
   };
 
   const handleQuickDemo = async () => {
@@ -125,10 +219,12 @@ export default function App() {
     setMobileNavOpen(false);
   };
 
+  const opUnlocked = Boolean(accessStatus?.unlocked);
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
-        {/* Top Bar (strict 3-zone contract) */}
+        {/* Top Bar (strict 3-zone contract: Brand — 5 single-line nav links — 1 Primary CTA) */}
         <header className="sticky top-0 z-30 h-14 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0D1321]/95 backdrop-blur-sm px-4 lg:px-6 flex items-center justify-between gap-8">
           <div className="flex items-center gap-3 shrink-0">
             <button
@@ -143,7 +239,7 @@ export default function App() {
               href="#top"
               onClick={(e) => {
                 e.preventDefault();
-                switchTab('decisions');
+                switchTab('dashboard');
               }}
               className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0"
             >
@@ -151,7 +247,7 @@ export default function App() {
             </a>
           </div>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
+          <nav className="hidden lg:flex items-center gap-6 text-sm font-medium">
             {NAV_ITEMS.map((item) => {
               const active = tab === item.id;
               return (
@@ -256,6 +352,27 @@ export default function App() {
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
               <button
                 type="button"
+                onClick={() => {
+                  setOperatorReason(null);
+                  setOperatorModalOpen(true);
+                }}
+                className={`w-full flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                  opUnlocked
+                    ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  {opUnlocked ? <Unlock className="w-4 h-4" /> : <KeyRound className="w-4 h-4" />}
+                  <span>{opUnlocked ? 'Operator Unlocked' : 'Operator Access'}</span>
+                </span>
+                <span className="font-mono text-[11px] opacity-80">
+                  {opUnlocked ? 'active' : 'read-only'}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={toggleTheme}
                 className="w-full flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               >
@@ -292,60 +409,77 @@ export default function App() {
                 <div className="h-72 rounded-xl bg-slate-200/70 dark:bg-slate-800/60 animate-pulse" />
               </div>
             ) : (
-              <AnimatePresence mode="wait">
-                {tab === 'decisions' && (
-                  <motion.div
-                    key="tab-decisions"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -4 }}
-                    transition={{ duration: 0.16 }}
-                  >
+              <Suspense
+                fallback={
+                  <div className="h-64 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-xs text-slate-500">
+                    Loading workspace module...
+                  </div>
+                }
+              >
+                <div className="w-full min-w-0">
+                  {tab === 'dashboard' && (
+                    <DashboardView
+                      meta={meta}
+                      health={health}
+                      onMetaUpdated={handleMetaUpdated}
+                      onInspectCase={(cid) => void handleSelectCaseId(cid)}
+                      onRunDemoBundle={(b) => {
+                        handleCaseUpdate(b);
+                        setTab('decisions');
+                      }}
+                      onNavigateTab={(t) => switchTab(t)}
+                    />
+                  )}
+
+                  {tab === 'decisions' && (
                     <DecisionWorkbench
                       meta={meta}
                       activeBundle={activeBundle}
+                      loadingCase={loadingCase}
+                      caseLoadError={caseLoadError}
+                      onRetryCase={() => {
+                        const target = lastRequestedCaseId || activeBundle?.trace.case_id || meta.cases[0]?.case_id;
+                        if (target) {
+                          void handleSelectCaseId(target);
+                        } else {
+                          void loadEngineWorkspace();
+                        }
+                      }}
                       onCaseUpdate={handleCaseUpdate}
-                      onSelectCaseId={handleSelectCaseId}
+                      onSelectCaseId={(cid) => void handleSelectCaseId(cid)}
                     />
-                  </motion.div>
-                )}
+                  )}
 
-                {tab === 'simulation' && (
-                  <motion.div
-                    key="tab-simulation"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -4 }}
-                    transition={{ duration: 0.16 }}
-                  >
+                  {tab === 'showcase' && (
+                    <AccountabilityTourView
+                      meta={meta}
+                      accessStatus={accessStatus}
+                      onMetaUpdated={handleMetaUpdated}
+                      onCaseUpdated={handleCaseUpdate}
+                      onOpenCase={(cid) => void handleSelectCaseId(cid)}
+                      onRequestUnlock={(reason) => {
+                        setOperatorReason(reason || null);
+                        setOperatorModalOpen(true);
+                      }}
+                      onNavigateTab={(t) => switchTab(t)}
+                    />
+                  )}
+
+                  {tab === 'simulation' && (
                     <SimulationView result={simResult} onResult={setSimResult} />
-                  </motion.div>
-                )}
+                  )}
 
-                {tab === 'audit' && (
-                  <motion.div
-                    key="tab-audit"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -4 }}
-                    transition={{ duration: 0.16 }}
-                  >
-                    <AuditLogView meta={meta} onMetaUpdated={handleMetaUpdated} />
-                  </motion.div>
-                )}
+                  {tab === 'validation' && <ValidationLabView />}
 
-                {tab === 'config' && (
-                  <motion.div
-                    key="tab-config"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -4 }}
-                    transition={{ duration: 0.16 }}
-                  >
-                    <ConfigAndTestsView meta={meta} onMetaUpdated={handleMetaUpdated} />
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                  {tab === 'governance' && (
+                    <AuditAndGovernanceView
+                      meta={meta}
+                      onMetaUpdated={handleMetaUpdated}
+                      onSelectCaseId={(cid) => void handleSelectCaseId(cid)}
+                    />
+                  )}
+                </div>
+              </Suspense>
             )}
           </main>
         </div>
@@ -410,6 +544,21 @@ export default function App() {
                 <div className="space-y-2.5 pt-4 border-t border-slate-200 dark:border-slate-800">
                   <button
                     type="button"
+                    onClick={() => {
+                      setMobileNavOpen(false);
+                      setOperatorReason(null);
+                      setOperatorModalOpen(true);
+                    }}
+                    className="w-full flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {opUnlocked ? <Lock className="w-4 h-4 text-emerald-500" /> : <KeyRound className="w-4 h-4" />}
+                      <span>{opUnlocked ? 'Operator Unlocked' : 'Operator Access'}</span>
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500">{opUnlocked ? 'active' : 'locked'}</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={toggleTheme}
                     className="w-full flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer"
                   >
@@ -425,6 +574,17 @@ export default function App() {
             </motion.div>
           )}
         </AnimatePresence>
+
+        <OperatorAccessModal
+          open={operatorModalOpen}
+          reason={operatorReason}
+          accessStatus={accessStatus}
+          onClose={() => {
+            setOperatorModalOpen(false);
+            setOperatorReason(null);
+          }}
+          onChanged={() => void refreshStatus()}
+        />
 
         <OfflineIndicator />
       </div>

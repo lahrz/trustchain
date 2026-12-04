@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """
-Permanent regression test suite for TrustChain AI bridge extensions,
-version consistency, confidence/contribution math, complete backup/restore,
-validation, and simulation diagnostics.
+Permanent regression test suite for TrustChain AI bridge extensions:
+- version consistency & historical preservation
+- policy overrides & confidence disambiguation
+- positive/negative evidence contribution reconciliation
+- duplicate outcome rejection & persistence
+- complete backup/restore & tamper rejection
+- evidence quality deduplication, staleness & conflict flagging
+- non-mutating counterfactuals & deterministic robustness sweep
+- model registry governance, case comparison, search/pagination & confusion matrix
 """
 import copy
 import importlib.util
-import json
 import math
 import os
 import sys
@@ -122,8 +127,17 @@ class TrustChainRegressionTests(unittest.TestCase):
         self.assertEqual(delta["after"]["n"], 1)
         self.assertIsNotNone(out1["outcome"].get("error_attribution"))
 
+        before_entries = len(self.session.get_meta()["log_entries"])
         with self.assertRaises(ValueError):
             self.session.record_outcome("DEMO-001", True, "duplicate")
+        after_dup_meta = self.session.get_meta()
+        self.assertEqual(after_dup_meta["engine_version"], 2)
+        self.assertEqual(len(after_dup_meta["log_entries"]), before_entries)
+
+        fetched = self.session.get_case("DEMO-001")
+        self.assertTrue(fetched["log_verify"]["ok"])
+        self.assertIsNone(fetched["log_verify"]["first_bad_seq"])
+        self.assertEqual(fetched["log_verify"]["entries_count"], before_entries)
 
         # Reload in fresh session from same data dir
         reloaded = self.bridge_mod.BridgeSession()
@@ -139,6 +153,7 @@ class TrustChainRegressionTests(unittest.TestCase):
         backup = exported["complete_backup"]
         self.assertEqual(backup["backup_format"], "trustchain.backup.v1")
         self.assertGreater(len(backup["audit_log"]), 0)
+        self.assertIn("model_registry", backup)
 
         # Tampered backup must be rejected without wiping live state
         tampered = copy.deepcopy(backup)
@@ -177,59 +192,155 @@ class TrustChainRegressionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.session.decide("BAD-NAN", [{"feature": "credit_score", "value": float("nan"), "source": "credit_bureau"}])
 
-    def test_simulation_diagnostics_present_and_consistent(self):
+    def test_simulation_diagnostics_and_confusion_matrix(self):
         sim = self.session.simulate(n=120, seed=7, batch=25)
         diag = sim["diagnostics"]
         self.assertIn("oracle_bayes_ceiling", diag)
         self.assertIn("policy_gate_escalations", diag)
         self.assertIn("counterfactual_threshold_tradeoffs", diag)
+        self.assertIn("confusion_matrix", diag)
+        self.assertIn("synthetic_limitations", diag)
+        self.assertGreater(sim["duration_ms"], 0)
+        cm = diag["confusion_matrix"]
+        total_partitioned = (
+            cm["tp_approve_good"]
+            + cm["fp_approve_default"]
+            + cm["tn_deny_default"]
+            + cm["fn_deny_good"]
+            + cm["escalated_good"]
+            + cm["escalated_default"]
+        )
+        self.assertEqual(total_partitioned, 120)
         self.assertEqual(len(diag["counterfactual_threshold_tradeoffs"]), 4)
         self.assertGreater(diag["escalated_total"], 0)
+
+        bp = sim["batch_progression"]
+        self.assertEqual(len(bp), math.ceil(120 / 25))
+        self.assertEqual(bp[-1]["cases_processed"], 120)
+        self.assertEqual(bp[0]["batch_index"], 1)
+        self.assertTrue(all(bp[i]["cases_processed"] < bp[i + 1]["cases_processed"] for i in range(len(bp) - 1)))
+
+        sim_repeat = self.session.simulate(n=120, seed=7, batch=25)
+        self.assertEqual(sim_repeat["overall"], sim["overall"])
+        self.assertEqual(sim_repeat["final"]["weights"], sim["final"]["weights"])
+        self.assertEqual(sim_repeat["batch_progression"], sim["batch_progression"])
+
+        sim_case = self.session.get_sim_case("C00000")
+        self.assertTrue(sim_case["log_verify"]["ok"])
+        self.assertGreater(sim_case["log_verify"]["entries_count"], 0)
 
         # Small simulation edge case must never raise ZeroDivisionError even if esc_total == 0
         small_sim = self.session.simulate(n=20, seed=1, batch=10)
         self.assertEqual(small_sim["n"], 20)
         self.assertEqual(len(small_sim["diagnostics"]["findings"]), 4)
 
-    def test_three_hackathon_demo_cases_and_outcome_boolean_validation(self):
-        # Case 1: Clean approval
-        clean_obs = [
-            {"obs_id": "O1", "feature": "credit_score", "value": 700, "source": "credit_bureau", "age_days": 5},
-            {"obs_id": "O2", "feature": "income_monthly", "value": 5000, "source": "bank_statements", "age_days": 5},
-            {"obs_id": "O3", "feature": "debt_ratio", "value": 0.25, "source": "credit_bureau", "age_days": 5},
-            {"obs_id": "O4", "feature": "identity_verified", "value": True, "source": "kyc_provider", "age_days": 1},
-            {"obs_id": "O5", "feature": "sanctions_hit", "value": False, "source": "kyc_provider", "age_days": 1},
-            {"obs_id": "O6", "feature": "requested_amount", "value": 50000, "source": "applicant_self_report", "age_days": 2},
-            {"obs_id": "O7", "feature": "employment_years", "value": 5, "source": "applicant_self_report", "age_days": 2},
-            {"obs_id": "O8", "feature": "prior_defaults", "value": 0, "source": "credit_bureau", "age_days": 5},
-            {"obs_id": "O9", "feature": "collateral_value", "value": 40000, "source": "applicant_self_report", "age_days": 2},
-        ]
-        c1 = self.session.decide("CLEAN-001", clean_obs, {"product": "SMB term loan", "channel": "online"})
-        self.assertEqual(c1["trace"]["decision"]["model_action"], "APPROVE")
-        self.assertEqual(c1["trace"]["decision"]["action"], "APPROVE")
-        self.assertEqual(c1["trace"]["decision"]["decided_by"], "model")
-        self.assertEqual(len(c1["trace"]["conflicts"]), 0)
-        self.assertEqual(len(c1["trace"]["missing_information"]), 0)
-        self.assertEqual(c1["trace"]["uncertainty"]["data_completeness"], 1.0)
+    def test_evidence_quality_deduplication_staleness_and_conflict_flagging(self):
+        obs = self._clean_obs()
+        # Add correlated duplicate from credit_bureau on credit_score + stale bank statement
+        obs.append({"obs_id": "O1B", "feature": "credit_score", "value": 715, "source": "credit_bureau", "age_days": 90})
+        obs.append({"obs_id": "O2B", "feature": "income_monthly", "value": 12000, "source": "applicant_self_report", "age_days": 2})
 
-        # Case 2: Sanctions-based hard rejection (strong financials overridden by policy:P-001)
-        sanc_obs = [dict(o, value=True) if o["feature"] == "sanctions_hit" else dict(o) for o in clean_obs]
-        c2 = self.session.decide("SANC-001", sanc_obs, {"product": "SMB term loan", "channel": "online"})
-        self.assertEqual(c2["trace"]["decision"]["model_action"], "APPROVE")
-        self.assertEqual(c2["trace"]["decision"]["action"], "DENY")
-        self.assertEqual(c2["trace"]["decision"]["decided_by"], "policy:P-001")
+        res = self.session.decide("QUAL-001", obs)
+        eq = res["analysis"]["evidence_quality"]
+        self.assertEqual(eq["raw_observation_count"], 11)
+        self.assertEqual(eq["correlated_duplicates_collapsed"], 1)
+        self.assertEqual(eq["deduplicated_observation_count"], 10)
 
-        # Case 3: Conflicting evidence resulting in policy escalation (DEMO-001)
-        c3 = self.session.run_demo_case("DEMO-001")
-        self.assertEqual(c3["trace"]["decision"]["model_action"], "APPROVE")
-        self.assertEqual(c3["trace"]["decision"]["action"], "ESCALATE")
-        self.assertEqual(c3["trace"]["decision"]["decided_by"], "policy:P-006")
-        self.assertGreaterEqual(len(c3["trace"]["conflicts"]), 1)
-        self.assertTrue(any(m["field"] == "collateral_ratio" for m in c3["trace"]["missing_information"]))
+        by_id = {item["obs_id"]: item for item in eq["items"]}
+        self.assertFalse(by_id["O1B"]["deduplicated_retained"])
+        self.assertEqual(by_id["O1B"]["status"], "DISCOUNTED")
+        self.assertEqual(by_id["O2B"]["status"], "FLAGGED")
+        self.assertEqual(by_id["O1"]["status"], "TRUSTED")
+        self.assertEqual(by_id["O6"]["status"], "DISCOUNTED")
 
-        # Non-boolean actual_good must be rejected strictly
+    def test_counterfactuals_non_mutating_and_robustness_sweep(self):
+        self.session.seed_showcase_cases()
+        before_case = self.session.get_case("DEMO-001")
+        before_digest = before_case["trace"]["replay_digest"]
+
+        # Reconciling conflicting credit_score & income_monthly and adding collateral clears ESCALATE -> APPROVE
+        cf = self.session.counterfactuals(
+            "DEMO-001",
+            omit_sources=["third_party_scorer"],
+            feature_overrides={"credit_score": 730, "income_monthly": 7500, "collateral_value": 60000},
+        )
+        self.assertTrue(cf["hypothetical"])
+        self.assertFalse(cf["original_trace_mutated"])
+        self.assertGreaterEqual(len(cf["scenarios"]), 3)
+        self.assertIsNotNone(cf["custom_result"])
+        self.assertEqual(cf["custom_result"]["conflicts_count"], 0)
+        self.assertEqual(cf["custom_result"]["final_action"], "APPROVE")
+
+        # Clearing sanctions flag in counterfactual flips SANC-002 from DENY -> APPROVE
+        cf_sanc = self.session.counterfactuals("SANC-002", feature_overrides={"sanctions_hit": False})
+        self.assertEqual(cf_sanc["baseline"]["final_action"], "DENY")
+        self.assertEqual(cf_sanc["custom_result"]["final_action"], "APPROVE")
+
+        # Historical traces and replay must be completely untouched
+        after_case = self.session.get_case("DEMO-001")
+        self.assertEqual(after_case["trace"]["replay_digest"], before_digest)
+        self.assertEqual(after_case["trace"]["decision"]["action"], "ESCALATE")
+        self.assertTrue(self.session.replay_check("DEMO-001")["ok"])
+        self.assertTrue(self.session.replay_check("SANC-002")["ok"])
+
+        rob = self.session.robustness("DEMO-001")
+        self.assertIn(rob["stability_label"], ("STABLE", "SENSITIVE"))
+        self.assertGreaterEqual(rob["perturbations_tested"], 7)
+        self.assertGreaterEqual(rob["p_good_spread"], 0.0)
+        self.assertIn("not a statistically calibrated probability", rob["methodology_note"].lower())
+
+        rob_clean = self.session.robustness("CLEAN-001")
+        self.assertEqual(rob_clean["baseline_action"], "APPROVE")
+        self.assertEqual(rob_clean["perturbations_tested"], 9)
+
+    def test_model_registry_compare_cases_and_paginated_search(self):
+        meta0 = self.session.seed_showcase_cases()
+        self.assertEqual(set(meta0["showcase_created"]), {"CLEAN-001", "SANC-002", "DEMO-001"})
+        self.assertEqual(len(meta0["model_registry"]), 1)
+        self.assertTrue(meta0["model_registry"][0]["is_active"])
+
+        # Compare CLEAN-001 vs SANC-002
+        cmp_res = self.session.compare_cases("CLEAN-001", "SANC-002")
+        self.assertEqual(cmp_res["case_a"]["action"], "APPROVE")
+        self.assertEqual(cmp_res["case_b"]["action"], "DENY")
+        self.assertEqual(cmp_res["case_b"]["decided_by"], "policy:P-001")
+        self.assertGreater(len(cmp_res["feature_diffs"]), 0)
+
+        # Record outcome updates model registry with audit reason
+        after = self.session.record_outcome("CLEAN-001", True, "paid in full")
+        reg = after["model_registry"]
+        self.assertEqual(len(reg), 2)
+        self.assertEqual(reg[0]["version"], 2)
+        self.assertTrue(reg[0]["is_active"])
+        self.assertEqual(reg[0]["trigger_case_id"], "CLEAN-001")
+        self.assertEqual(reg[1]["version"], 1)
+        self.assertFalse(reg[1]["is_active"])
+
+        # Search and pagination
+        page1 = self.session.list_cases(page=1, page_size=2, q="", action="ALL")
+        self.assertEqual(page1["total"], 3)
+        self.assertEqual(len(page1["items"]), 2)
+        self.assertEqual(page1["total_pages"], 2)
+
+        esc_only = self.session.list_cases(action="ESCALATE", has_conflict="YES")
+        self.assertEqual(esc_only["total"], 1)
+        self.assertEqual(esc_only["items"][0]["case_id"], "DEMO-001")
+
+        # Validate non-boolean actual_good still rejected strictly
         with self.assertRaises(ValueError):
-            self.session.record_outcome("CLEAN-001", "false")  # type: ignore[arg-type]
+            self.session.record_outcome("SANC-002", "false")  # type: ignore[arg-type]
+
+    def test_malformed_jsonl_and_invalid_payload_shapes_rejected(self):
+        with self.assertRaises(ValueError):
+            self.session.verify_log(jsonl_text="{not-valid-json\n")
+        with self.assertRaises(ValueError):
+            self.session.verify_log(jsonl_text="123\n")
+        with self.assertRaises(ValueError):
+            self.session.decide("BAD-OBS", ["not-a-dict"])  # type: ignore[list-item]
+        with self.assertRaises(ValueError):
+            self.session.decide("BAD-CTX", self._clean_obs(), context=["bad"])  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            self.session.import_state({"version": 1, "weights": {}, "bias": 0, "cal_a": 1, "cal_b": 0, "registry": {}}, audit_log_jsonl="{bad")
 
 
 if __name__ == "__main__":
