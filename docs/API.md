@@ -1,17 +1,14 @@
 # TrustChain AI — HTTP API Reference
 
-All endpoints return structured JSON envelopes (`{ "ok": true, "data": ... }` on success, or `{ "ok": false, "code"?: string, "error": string }` on error).
+All endpoints return structured JSON envelopes (`{ "ok": true, "data": ... }` on success, or `{ "ok": false, "code"?: string, "error": string }` on error). All demo routes are openly accessible for hackathon judging (`auth_required: false`) under strict CORS, input validation, and sliding-window rate limiting.
 
 ---
 
-## 1. Public Read, Showcase & Validation Lab Endpoints
-
-These endpoints require **no authentication** so judges and auditors can inspect traces, run counterfactuals, evaluate the isolated Validation Lab, and verify audit chains without friction.
+## 1. Health, Read, Showcase & Validation Lab Endpoints
 
 | Method | Endpoint | Description | Rate Limit / Cache |
 |---|---|---|---|
-| `GET` | `/api/health` | Runtime liveness, Python bridge status, uptime, RSS memory, `ReadCache` counters, and Operator Access lock state. | API burst (`300/min`) |
-| `GET` | `/api/access/status` | Returns `protection_enabled`, `configured_via` (`env`/`file`/`unset`), `unlocked`, and route ACL lists. | API burst (`300/min`) |
+| `GET` | `/api/health` | Runtime liveness, `demo_mode: "public"`, `auth_required: false`, Python bridge status, uptime, RSS memory, and `ReadCache` counters. | API burst (`300/min`) |
 | `GET` | `/api/meta` | Full engine snapshot: `engine_version`, specs, active config, `model_registry`, `dashboard` KPIs, `cases`, `metrics`, and `log_verify`. | 5s `ReadCache` (auto-invalidated on write) |
 | `GET` | `/api/cases` | Paginated & searchable case list (`?page=1&page_size=10&q=&action=ALL&has_outcome=ALL&has_conflict=ALL`). | API burst |
 | `GET` | `/api/cases/compare` | Side-by-side comparison (`?case_a=CLEAN-001&case_b=SANC-002`) with per-feature resolved values & log-odds contribution deltas. | API burst |
@@ -24,7 +21,7 @@ These endpoints require **no authentication** so judges and auditors can inspect
 | `POST` | `/api/demo` | Evaluates one preset demo scenario (`{ case_id: "DEMO-001" }`), appending suffix if already present. | Invalidates `ReadCache` |
 | `POST` | `/api/world-case` | Generates a synthetic borrower case `{ seed? }` without storing it in engine state. | API burst |
 | `POST` | `/api/simulate` | Runs multi-loan synthetic benchmark (`{ n: 800, seed: 7, batch: 25 }`) with confusion matrix & threshold tradeoffs. | `15/min` per IP (`120s` timeout) |
-| `GET` | `/api/simulate/cases/:caseId` | Fetches trace & analysis for any simulated loan (`SIM-0001`, etc.). | API burst |
+| `GET` | `/api/simulate/cases/:caseId` | Fetches trace & analysis for any simulated loan (`C00000`, etc.). | API burst |
 | `GET` | `/api/validation/inspect` | Inspects the UCI Taiwan 2005 benchmark dataset (`30,000 × 25`), anomaly counts, and returns cached report if matched by SHA-256. | API burst |
 | `POST` | `/api/validation/run` | Executes the isolated 19-feature grouped 70/15/15 benchmark (`{ seed: 42 }`, integer `0..999999`) with bootstrap CIs & fairness audit. Never mutates `TrustChainEngine`. | `15/min` per IP (`120s` timeout) |
 | `POST` | `/api/verify-log` | Independently validates SHA-256 hash linkage of supplied `entries`, `jsonl_text`, or live persisted log. Malformed JSONL/shapes return `400`. | API burst |
@@ -32,23 +29,13 @@ These endpoints require **no authentication** so judges and auditors can inspect
 
 ---
 
-## 2. Operator Access Endpoints
+## 2. Password-Free Demo Mutating & Governance Endpoints
 
-| Method | Endpoint | Body / Auth | Description |
-|---|---|---|---|
-| `POST` | `/api/access/setup` | `{ passphrase }` (min 8 chars) | One-time passphrase claim when server starts unconfigured. Returns `403` once configured via file or `TRUSTCHAIN_ADMIN_PASSWORD`. Rate limited (`20/min`). |
-| `POST` | `/api/access/unlock` | `{ passphrase }` | Validates passphrase via `scrypt` + `timingSafeEqual` and issues a signed HMAC-SHA256 Bearer token. Wrong passphrase returns `401`. Rate limited (`20/min`). |
-| `POST` | `/api/access/lock` | `Authorization: Bearer <token>` | Immediately revokes the token's `jti` on the server (with expiry-pruned revocation tracking). |
-
----
-
-## 3. Protected Operator-Only Mutating Endpoints
-
-Require `Authorization: Bearer <token>` (`401` if missing/invalid/expired, `403` if non-Bearer scheme). Every write invalidates `ReadCache` immediately.
+All state-mutating endpoints below require **no authentication** for this public hackathon demonstration (synthetic demo data only—do not submit real customer or sensitive financial data), invalidate `ReadCache` immediately, enforce strict input validation, and use a built-in `60/min` per-IP sliding-window rate limit.
 
 | Method | Endpoint | Body | Description |
 |---|---|---|---|
-| `POST` | `/api/decide` | `{ case_id, observations, context? }` | Validates array/dict shapes, evaluates, and commits a new decision trace + audit log entry. |
+| `POST` | `/api/decide` | `{ case_id, observations, context? }` | Validates array/dict shapes, evaluates synthetic borrower evidence, and commits a new decision trace + audit log entry. |
 | `POST` | `/api/cases/:caseId/outcome` | `{ actual_good: boolean, notes? }` | Records ground-truth outcome, triggers attribution/learning update, increments `engine_version`, and appends to Model Governance Registry. |
 | `POST` | `/api/config` | `{ config: { ... } }` | Validates and applies policy/threshold/learning hyperparameters (`0 <= deny_thr < p_lo_floor <= approve_thr <= 1`). |
 | `POST` | `/api/reset` | `{ keep_config?: boolean }` | Resets active engine state, traces, and disk persistence back to Model v1 priors. |

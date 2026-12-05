@@ -1,0 +1,8 @@
+node_modules
+dist
+.git
+.aistudio
+trustchain_out/bridge_*
+__pycache__
+*.pyc
+.DS_Store

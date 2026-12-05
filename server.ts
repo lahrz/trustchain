@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,7 +6,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
-  OperatorAccessManager,
+  PUBLIC_DEMO_OPERATIONS,
   SlidingWindowRateLimiter,
   createSecurityHeadersMiddleware,
   createStrictCorsMiddleware,
@@ -17,17 +17,24 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 function resolveWritableDataDir(): string {
-  const preferred = path.resolve(process.env.TRUSTCHAIN_DATA_DIR || path.join(__dirname, 'trustchain_out'));
-  try {
-    fs.mkdirSync(preferred, { recursive: true });
-    fs.accessSync(preferred, fs.constants.R_OK | fs.constants.W_OK);
-    return preferred;
-  } catch {
-    const fallback = path.join(os.tmpdir(), 'trustchain_out');
-    fs.mkdirSync(fallback, { recursive: true });
-    console.warn(`Preferred DATA_DIR (${preferred}) is not writable; falling back to ${fallback}`);
-    return fallback;
+  const customDir = (process.env.TRUSTCHAIN_DATA_DIR || '').trim();
+  const targetDir = customDir ? path.resolve(customDir) : path.join(os.tmpdir(), 'trustchain_out');
+  fs.mkdirSync(targetDir, { recursive: true });
+  fs.accessSync(targetDir, fs.constants.R_OK | fs.constants.W_OK);
+
+  // Seed cached Validation Lab report into default temp dir on cold boot if available
+  if (!customDir) {
+    const seedValCache = path.join(__dirname, 'trustchain_out', 'validation_report_cache.json');
+    const targetValCache = path.join(targetDir, 'validation_report_cache.json');
+    if (fs.existsSync(seedValCache) && !fs.existsSync(targetValCache)) {
+      try {
+        fs.copyFileSync(seedValCache, targetValCache);
+      } catch {
+        // non-fatal; Validation Lab can compute on demand
+      }
+    }
   }
+  return targetDir;
 }
 
 const DATA_DIR = resolveWritableDataDir();
@@ -40,22 +47,106 @@ interface PendingRequest {
 
 const HEAVY_BRIDGE_ACTIONS = new Set(['simulate', 'validation_run', 'selftest']);
 
+interface PythonRuntimeStatus {
+  available: boolean;
+  binary: string | null;
+  version: string | null;
+  error: string | null;
+}
+
+class PythonBridgeUnavailableError extends Error {
+  readonly code = 'PYTHON_BRIDGE_UNAVAILABLE';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'PythonBridgeUnavailableError';
+  }
+}
+
+function probePythonRuntime(): PythonRuntimeStatus {
+  const scriptPath = path.resolve(__dirname, 'server', 'python_bridge.py');
+  if (!fs.existsSync(scriptPath)) {
+    return {
+      available: false,
+      binary: null,
+      version: null,
+      error: `Python bridge script not found at ${scriptPath}.`,
+    };
+  }
+
+  const overrideBin = (process.env.PYTHON_BIN || '').trim();
+  const candidates = overrideBin
+    ? [overrideBin]
+    : ['python3', '/usr/bin/python3', '/usr/local/bin/python3', 'python'];
+
+  const failures: string[] = [];
+  for (const bin of candidates) {
+    try {
+      const res = spawnSync(bin, ['--version'], {
+        encoding: 'utf8',
+        timeout: 3000,
+      });
+      if (!res.error && res.status === 0) {
+        const version = (res.stdout || res.stderr || '').trim() || 'Python 3';
+        return {
+          available: true,
+          binary: bin,
+          version,
+          error: null,
+        };
+      }
+      failures.push(`${bin}: ${res.error ? res.error.message : `exit ${res.status}`}`);
+    } catch (err) {
+      failures.push(`${bin}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  return {
+    available: false,
+    binary: null,
+    version: null,
+    error: `Python 3 runtime is not available in this container (${failures.join('; ')}). Deploy with the Node+Python Dockerfile so server/python_bridge.py can execute.`,
+  };
+}
+
 class PythonBridge {
   private proc: ChildProcessWithoutNullStreams | null = null;
   private pending = new Map<number, PendingRequest>();
   private nextId = 1;
+  private readonly runtime: PythonRuntimeStatus;
+
+  constructor(runtime: PythonRuntimeStatus = probePythonRuntime()) {
+    this.runtime = runtime;
+  }
+
+  getRuntimeStatus(): PythonRuntimeStatus {
+    return this.runtime;
+  }
 
   isAlive(): boolean {
     return Boolean(this.proc && !this.proc.killed && this.proc.exitCode === null);
   }
 
+  private rejectAllPending(err: Error): void {
+    for (const [, req] of this.pending) {
+      clearTimeout(req.timer);
+      req.reject(err);
+    }
+    this.pending.clear();
+  }
+
   private ensureProcess(): ChildProcessWithoutNullStreams {
+    if (!this.runtime.available || !this.runtime.binary) {
+      throw new PythonBridgeUnavailableError(
+        this.runtime.error || 'Python 3 runtime is unavailable for TrustChain bridge.'
+      );
+    }
     if (this.proc && !this.proc.killed && this.proc.exitCode === null) {
       return this.proc;
     }
 
     const scriptPath = path.resolve(__dirname, 'server', 'python_bridge.py');
-    const proc = spawn('python3', [scriptPath], {
+    const proc = spawn(this.runtime.binary, [scriptPath], {
       cwd: __dirname,
       env: { ...process.env, TRUSTCHAIN_DATA_DIR: DATA_DIR },
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -87,13 +178,26 @@ class PythonBridge {
       console.error('[python_bridge]', chunk.toString());
     });
 
-    proc.on('exit', (code) => {
-      for (const [, req] of this.pending) {
-        clearTimeout(req.timer);
-        req.reject(new Error(`Python bridge exited with code ${code}`));
-      }
-      this.pending.clear();
+    proc.stdin.on('error', (err) => {
+      this.rejectAllPending(
+        new PythonBridgeUnavailableError(`Python bridge stdin error: ${err.message}`)
+      );
+    });
+
+    proc.on('error', (err) => {
       this.proc = null;
+      this.rejectAllPending(
+        new PythonBridgeUnavailableError(
+          `Failed to start Python bridge (${this.runtime.binary}): ${err.message}`
+        )
+      );
+    });
+
+    proc.on('exit', (code) => {
+      this.proc = null;
+      this.rejectAllPending(
+        new PythonBridgeUnavailableError(`Python bridge exited unexpectedly with code ${code}`)
+      );
     });
 
     this.proc = proc;
@@ -101,14 +205,24 @@ class PythonBridge {
   }
 
   call<T = unknown>(action: string, params: Record<string, unknown> = {}, timeoutMs?: number): Promise<T> {
-    const proc = this.ensureProcess();
+    let proc: ChildProcessWithoutNullStreams;
+    try {
+      proc = this.ensureProcess();
+    } catch (err) {
+      return Promise.reject(err instanceof Error ? err : new PythonBridgeUnavailableError(String(err)));
+    }
+
     const id = this.nextId++;
     const effectiveTimeout = timeoutMs ?? (HEAVY_BRIDGE_ACTIONS.has(action) ? 120_000 : 30_000);
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.pending.has(id)) {
           this.pending.delete(id);
-          reject(new Error(`Python bridge action '${action}' timed out after ${effectiveTimeout}ms.`));
+          reject(
+            new PythonBridgeUnavailableError(
+              `Python bridge action '${action}' timed out after ${effectiveTimeout}ms.`
+            )
+          );
         }
       }, effectiveTimeout);
       timer.unref?.();
@@ -123,7 +237,11 @@ class PythonBridge {
         if (err) {
           clearTimeout(timer);
           this.pending.delete(id);
-          reject(err);
+          reject(
+            err instanceof PythonBridgeUnavailableError
+              ? err
+              : new PythonBridgeUnavailableError(`Python bridge write failed: ${err.message}`)
+          );
         }
       });
     });
@@ -176,7 +294,6 @@ class ReadCache<T> {
 async function startServer() {
   const app = express();
   const bridge = new PythonBridge();
-  const access = new OperatorAccessManager(DATA_DIR);
   const limiter = new SlidingWindowRateLimiter();
   const metaCache = new ReadCache<unknown>(5000);
   const startedAt = Date.now();
@@ -206,8 +323,8 @@ async function startServer() {
         res.json({ ok: true, data });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Unexpected server error';
-        if (message.startsWith('FORBIDDEN_ALREADY_CONFIGURED:')) {
-          res.status(403).json({ ok: false, error: message.replace('FORBIDDEN_ALREADY_CONFIGURED: ', '') });
+        if (err instanceof PythonBridgeUnavailableError) {
+          res.status(503).json({ ok: false, code: err.code, error: message });
           return;
         }
         if (message.startsWith('Unknown case_id:') || message.startsWith('Simulated case not found:')) {
@@ -218,92 +335,41 @@ async function startServer() {
       }
     };
 
-  const authRateLimit = limiter.middleware(
-    'operator-auth',
-    Number(process.env.TRUSTCHAIN_AUTH_RATE_LIMIT || 20),
-    60_000
-  );
-  const simRateLimit = limiter.middleware(
-    'simulation',
-    Number(process.env.TRUSTCHAIN_SIM_RATE_LIMIT || 15),
-    60_000
-  );
-  const apiBurstLimit = limiter.middleware(
-    'api',
-    Number(process.env.TRUSTCHAIN_API_RATE_LIMIT || 300),
-    60_000
-  );
+  const API_BURST_LIMIT = 300;
+  const DEMO_MUTATION_RATE_LIMIT = 60;
+  const HEAVY_ANALYTICS_RATE_LIMIT = 15;
+
+  const mutationRateLimit = limiter.middleware('demo-mutation', DEMO_MUTATION_RATE_LIMIT, 60_000);
+  const simRateLimit = limiter.middleware('simulation', HEAVY_ANALYTICS_RATE_LIMIT, 60_000);
+  const apiBurstLimit = limiter.middleware('api', API_BURST_LIMIT, 60_000);
 
   app.use('/api', apiBurstLimit);
 
-  // Public Health & Access Discovery Endpoints (no secrets returned)
-  app.get('/api/health', (req, res) => {
+  // Public Health Endpoint (password-free public hackathon demo)
+  app.get('/api/health', (_req, res) => {
     const mem = process.memoryUsage();
-    const status = access.getStatus(req);
+    const py = bridge.getRuntimeStatus();
     res.json({
       ok: true,
       data: {
-        status: 'ok',
+        status: py.available ? 'ok' : 'degraded',
+        demo_mode: 'public',
         auth_required: false,
-        operator_protection: status.protection_enabled,
-        operator_unlocked: status.unlocked,
-        operator_setup_required: status.setup_required,
         bridge_alive: bridge.isAlive(),
+        python_available: py.available,
+        python_binary: py.binary,
+        python_version: py.version,
+        python_error: py.error,
+        backend_ready: py.available,
         uptime_s: Math.round((Date.now() - startedAt) / 1000),
         memory_rss_mb: Math.round((mem.rss / (1024 * 1024)) * 10) / 10,
         cache: {
           meta_hits: metaCache.hits,
           meta_misses: metaCache.misses,
         },
+        public_routes: PUBLIC_DEMO_OPERATIONS,
       },
     });
-  });
-
-  app.get('/api/access/status', (req, res) => {
-    res.json({ ok: true, data: access.getStatus(req) });
-  });
-
-  app.post('/api/access/setup', authRateLimit, (req, res) => {
-    try {
-      const passphrase = typeof req.body?.passphrase === 'string' ? req.body.passphrase : '';
-      const token = access.setupPassphrase(passphrase);
-      res.json({ ok: true, data: { token, expires_in_hint: 'session' } });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Setup failed';
-      if (msg.startsWith('FORBIDDEN_ALREADY_CONFIGURED:')) {
-        res.status(403).json({ ok: false, error: msg.replace('FORBIDDEN_ALREADY_CONFIGURED: ', '') });
-        return;
-      }
-      res.status(400).json({ ok: false, error: msg });
-    }
-  });
-
-  app.post('/api/access/unlock', authRateLimit, (req, res) => {
-    if (!access.isConfigured()) {
-      res.status(400).json({
-        ok: false,
-        code: 'OPERATOR_SETUP_REQUIRED',
-        error: 'Operator passphrase is not yet configured. Use setup first.',
-      });
-      return;
-    }
-    const passphrase = typeof req.body?.passphrase === 'string' ? req.body.passphrase : '';
-    const token = access.verifyAndUnlock(passphrase);
-    if (!token) {
-      res.status(401).json({
-        ok: false,
-        code: 'INVALID_CREDENTIALS',
-        error: 'Invalid operator passphrase.',
-      });
-      return;
-    }
-    res.json({ ok: true, data: { token } });
-  });
-
-  app.post('/api/access/lock', (req, res) => {
-    const token = access.extractBearerToken(req);
-    if (token) access.revokeToken(token);
-    res.json({ ok: true, data: { locked: true } });
   });
 
   // Public Read & Controlled Sandbox Showcase Endpoints
@@ -456,10 +522,10 @@ async function startServer() {
     })
   );
 
-  // Privileged Operator-Protected Mutating Endpoints
+  // Password-Free Public Demo Mutating Endpoints (rate-limited & strictly validated)
   app.post(
     '/api/decide',
-    access.requireOperator,
+    mutationRateLimit,
     handle((req) => {
       if (typeof req.body?.case_id !== 'string' || !req.body.case_id.trim()) {
         throw new Error('case_id must be a non-empty string.');
@@ -481,7 +547,7 @@ async function startServer() {
 
   app.post(
     '/api/cases/:caseId/outcome',
-    access.requireOperator,
+    mutationRateLimit,
     handle((req) => {
       if (typeof req.body?.actual_good !== 'boolean') {
         throw new Error('actual_good must be explicitly provided as a boolean (true or false).');
@@ -494,23 +560,23 @@ async function startServer() {
     }, true)
   );
 
-  app.post('/api/selftest', access.requireOperator, handle(() => bridge.call('selftest')));
+  app.post('/api/selftest', mutationRateLimit, handle(() => bridge.call('selftest')));
 
   app.post(
     '/api/config',
-    access.requireOperator,
+    mutationRateLimit,
     handle((req) => bridge.call('update_config', { cfg_dict: req.body?.config || {} }), true)
   );
 
   app.post(
     '/api/reset',
-    access.requireOperator,
+    mutationRateLimit,
     handle((req) => bridge.call('reset_engine', { keep_config: Boolean(req.body?.keep_config) }), true)
   );
 
   app.post(
     '/api/state/import',
-    access.requireOperator,
+    mutationRateLimit,
     handle(
       (req) =>
         bridge.call('import_state', {

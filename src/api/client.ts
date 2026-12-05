@@ -1,5 +1,4 @@
 import type {
-  AccessStatus,
   AuditEntry,
   CaseBundle,
   CaseComparison,
@@ -21,98 +20,143 @@ import type {
 export class ApiError extends Error {
   status: number;
   code?: string;
+  endpoint?: string;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, endpoint?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.endpoint = endpoint;
   }
 }
 
-// Held strictly in JS memory (never written to localStorage/sessionStorage)
-let operatorToken: string | null = null;
-const authListeners = new Set<(err: ApiError) => void>();
-
-export function setOperatorToken(token: string | null): void {
-  operatorToken = token;
+export function resolveApiUrl(url: string): string {
+  if (/^https?:\/\//i.test(url)) {
+    return url;
+  }
+  const envBase =
+    ((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL || '').trim();
+  if (!envBase) {
+    return url;
+  }
+  const normalizedBase = envBase.replace(/\/+$/, '');
+  const normalizedPath = url.startsWith('/') ? url : `/${url}`;
+  return `${normalizedBase}${normalizedPath}`;
 }
 
-export function hasOperatorToken(): boolean {
-  return Boolean(operatorToken);
+function summarizeNonJsonBody(rawText: string): string {
+  const stripped = rawText
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!stripped) return '';
+  return stripped.length > 180 ? `${stripped.slice(0, 177)}...` : stripped;
 }
 
-export function onOperatorAuthRequired(listener: (err: ApiError) => void): () => void {
-  authListeners.add(listener);
-  return () => {
-    authListeners.delete(listener);
-  };
+export interface RawHttpResponse {
+  ok: boolean;
+  status: number;
+  statusText: string;
+  contentType: string | null;
+  rawText: string;
+}
+
+export function parseApiResponse<T>(endpoint: string, res: RawHttpResponse): T {
+  const trimmed = res.rawText.trim();
+  let parsed: { ok?: boolean; data?: T; error?: string; code?: string } | null = null;
+  if (trimmed) {
+    try {
+      const candidate = JSON.parse(trimmed) as unknown;
+      if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+        parsed = candidate as { ok?: boolean; data?: T; error?: string; code?: string };
+      }
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!res.ok) {
+    if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
+      throw new ApiError(parsed.error, res.status, parsed.code, endpoint);
+    }
+    const snippet = summarizeNonJsonBody(res.rawText);
+    if (res.status === 503) {
+      throw new ApiError(
+        `HTTP 503 Service Unavailable at ${endpoint}: Express/Python backend is unavailable in this hosting environment (${snippet || 'Service Unavailable'}).`,
+        res.status,
+        'BACKEND_UNAVAILABLE',
+        endpoint
+      );
+    }
+    throw new ApiError(
+      `HTTP ${res.status} ${res.statusText || 'Error'} at ${endpoint}${snippet ? `: ${snippet}` : '.'}`,
+      res.status,
+      'HTTP_ERROR',
+      endpoint
+    );
+  }
+
+  if (!parsed) {
+    const snippet = summarizeNonJsonBody(res.rawText);
+    throw new ApiError(
+      `Expected JSON response from ${endpoint} (HTTP ${res.status}, content-type: ${res.contentType || 'unknown'}), received non-JSON body${snippet ? ` ("${snippet}")` : ''}. The backend API server may not be attached to this host.`,
+      res.status,
+      'NON_JSON_RESPONSE',
+      endpoint
+    );
+  }
+
+  if (!parsed.ok) {
+    throw new ApiError(
+      parsed.error || `API request rejected at ${endpoint} (${res.status})`,
+      res.status,
+      parsed.code,
+      endpoint
+    );
+  }
+
+  return parsed.data as T;
 }
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const targetUrl = resolveApiUrl(url);
   const { headers: customHeaders, ...rest } = options || {};
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...(operatorToken ? { Authorization: `Bearer ${operatorToken}` } : {}),
     ...(customHeaders as Record<string, string> | undefined),
   };
 
-  const res = await fetch(url, {
-    ...rest,
-    headers,
-  });
-
-  const json = (await res.json()) as { ok?: boolean; data?: T; error?: string; code?: string };
-  if (!res.ok || !json.ok) {
-    const apiErr = new ApiError(json.error || `Request failed (${res.status})`, res.status, json.code);
-    if (
-      res.status === 401 ||
-      (res.status === 403 &&
-        (json.code === 'OPERATOR_AUTH_REQUIRED' ||
-          json.code === 'OPERATOR_SETUP_REQUIRED' ||
-          json.code === 'INVALID_OR_EXPIRED_TOKEN' ||
-          json.code === 'INVALID_AUTH_SCHEME'))
-    ) {
-      if (json.code === 'INVALID_OR_EXPIRED_TOKEN') {
-        operatorToken = null;
-      }
-      authListeners.forEach((cb) => cb(apiErr));
-    }
-    throw apiErr;
+  let res: Response;
+  try {
+    res = await fetch(targetUrl, {
+      ...rest,
+      headers,
+    });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'Network connection failed';
+    throw new ApiError(
+      `Unable to reach TrustChain API endpoint ${url}: ${reason}.`,
+      0,
+      'NETWORK_ERROR',
+      url
+    );
   }
-  return json.data as T;
+
+  const rawText = await res.text();
+  return parseApiResponse<T>(url, {
+    ok: res.ok,
+    status: res.status,
+    statusText: res.statusText,
+    contentType: res.headers.get('content-type'),
+    rawText,
+  });
 }
 
 export const api = {
   getHealth: () => request<SystemHealth>('/api/health'),
-
-  getAccessStatus: () => request<AccessStatus>('/api/access/status'),
-
-  setupOperator: async (passphrase: string) => {
-    const res = await request<{ token: string }>('/api/access/setup', {
-      method: 'POST',
-      body: JSON.stringify({ passphrase }),
-    });
-    operatorToken = res.token;
-    return res;
-  },
-
-  unlockOperator: async (passphrase: string) => {
-    const res = await request<{ token: string }>('/api/access/unlock', {
-      method: 'POST',
-      body: JSON.stringify({ passphrase }),
-    });
-    operatorToken = res.token;
-    return res;
-  },
-
-  lockOperator: async () => {
-    try {
-      await request<{ locked: boolean }>('/api/access/lock', { method: 'POST' });
-    } finally {
-      operatorToken = null;
-    }
-  },
 
   getMeta: () => request<EngineMeta>('/api/meta'),
 

@@ -473,7 +473,7 @@ export const DecisionWorkbench: React.FC<DecisionWorkbenchProps> = ({
                   Case Evidence Builder · Active Model v{activeEngineVer}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Configure multi-source evidence. Custom decision commits require Operator Access unlock.
+                  Configure multi-source synthetic evidence and commit custom cases directly to the audit chain.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">

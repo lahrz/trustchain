@@ -3,26 +3,21 @@ import {
   Activity,
   Database,
   FlaskConical,
-  KeyRound,
   LayoutDashboard,
-  Lock,
   Menu,
   Moon,
   Play,
   ShieldCheck,
   Sparkles,
   Sun,
-  Unlock,
   X,
 } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { api, onOperatorAuthRequired } from './api/client';
+import { api } from './api/client';
 import { DashboardView } from './components/DashboardView';
-import { OperatorAccessModal } from './components/OperatorAccessModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { useTheme } from './hooks/usePWA';
 import type {
-  AccessStatus,
   CaseBundle,
   EngineMeta,
   SimulationResult,
@@ -67,9 +62,6 @@ export default function App() {
 
   const [meta, setMeta] = useState<EngineMeta | null>(null);
   const [health, setHealth] = useState<SystemHealth | null>(null);
-  const [accessStatus, setAccessStatus] = useState<AccessStatus | null>(null);
-  const [operatorModalOpen, setOperatorModalOpen] = useState(false);
-  const [operatorReason, setOperatorReason] = useState<string | null>(null);
 
   const [activeBundle, setActiveBundle] = useState<CaseBundle | null>(null);
   const [loadingCase, setLoadingCase] = useState(false);
@@ -83,9 +75,8 @@ export default function App() {
 
   const refreshStatus = useCallback(async () => {
     try {
-      const [h, a] = await Promise.all([api.getHealth(), api.getAccessStatus()]);
+      const h = await api.getHealth();
       setHealth(h);
-      setAccessStatus(a);
     } catch {
       // non-fatal background telemetry refresh
     }
@@ -96,25 +87,40 @@ export default function App() {
     setError(null);
     setCaseLoadError(null);
     try {
-      const [m, h, a] = await Promise.all([api.getMeta(), api.getHealth(), api.getAccessStatus()]);
-      setMeta(m);
-      setHealth(h);
-      setAccessStatus(a);
-      if (m.cases.length > 0) {
-        const firstId = m.cases[0].case_id;
-        setLastRequestedCaseId(firstId);
-        try {
-          const latest = await api.getCase(firstId);
-          setActiveBundle(latest);
-        } catch (caseErr) {
+      const [metaRes, healthRes] = await Promise.allSettled([api.getMeta(), api.getHealth()]);
+      const resolvedHealth = healthRes.status === 'fulfilled' ? healthRes.value : null;
+      if (resolvedHealth) {
+        setHealth(resolvedHealth);
+      }
+
+      if (metaRes.status === 'fulfilled') {
+        const m = metaRes.value;
+        setMeta(m);
+        if (m.cases.length > 0) {
+          const firstId = m.cases[0].case_id;
+          setLastRequestedCaseId(firstId);
+          try {
+            const latest = await api.getCase(firstId);
+            setActiveBundle(latest);
+          } catch (caseErr) {
+            setActiveBundle(null);
+            setCaseLoadError(caseErr instanceof Error ? caseErr.message : `Failed to load case ${firstId}`);
+          }
+        } else {
           setActiveBundle(null);
-          setCaseLoadError(caseErr instanceof Error ? caseErr.message : `Failed to load case ${firstId}`);
         }
       } else {
-        setActiveBundle(null);
+        const metaMsg =
+          metaRes.reason instanceof Error ? metaRes.reason.message : 'Unable to connect to TrustChain engine';
+        if (resolvedHealth && resolvedHealth.python_available === false) {
+          setError(
+            resolvedHealth.python_error ||
+              'Express server is reachable, but the Python 3 runtime needed by server/python_bridge.py is unavailable.'
+          );
+        } else {
+          setError(metaMsg);
+        }
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to connect to TrustChain engine');
     } finally {
       setLoading(false);
     }
@@ -128,14 +134,6 @@ export default function App() {
     }
     void loadEngineWorkspace();
   }, [loadEngineWorkspace]);
-
-  useEffect(() => {
-    return onOperatorAuthRequired((apiErr) => {
-      setOperatorReason(apiErr.message);
-      setOperatorModalOpen(true);
-      void refreshStatus();
-    });
-  }, [refreshStatus]);
 
   const handleCaseUpdate = (bundle: CaseBundle) => {
     setActiveBundle(bundle);
@@ -218,8 +216,6 @@ export default function App() {
     setTab(next);
     setMobileNavOpen(false);
   };
-
-  const opUnlocked = Boolean(accessStatus?.unlocked);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -350,26 +346,6 @@ export default function App() {
             </div>
 
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setOperatorReason(null);
-                  setOperatorModalOpen(true);
-                }}
-                className={`w-full flex items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
-                  opUnlocked
-                    ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
-                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2">
-                  {opUnlocked ? <Unlock className="w-4 h-4" /> : <KeyRound className="w-4 h-4" />}
-                  <span>{opUnlocked ? 'Operator Unlocked' : 'Operator Access'}</span>
-                </span>
-                <span className="font-mono text-[11px] opacity-80">
-                  {opUnlocked ? 'active' : 'read-only'}
-                </span>
-              </button>
 
               <button
                 type="button"
@@ -388,25 +364,65 @@ export default function App() {
 
           {/* Main Content Viewport */}
           <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6">
-            {error && (
+            {error && meta && (
               <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-4 text-xs text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-3">
                 <span>{error}</span>
-                {!meta && (
-                  <button
-                    type="button"
-                    onClick={() => void loadEngineWorkspace()}
-                    className="rounded-md border border-red-300 dark:border-red-800 px-3 py-1 font-medium hover:bg-red-100 dark:hover:bg-red-900/40 cursor-pointer"
-                  >
-                    Retry
-                  </button>
-                )}
               </div>
             )}
 
-            {loading || !meta ? (
+            {loading ? (
               <div className="space-y-4">
                 <div className="h-24 rounded-xl bg-slate-200/70 dark:bg-slate-800/60 animate-pulse" />
                 <div className="h-72 rounded-xl bg-slate-200/70 dark:bg-slate-800/60 animate-pulse" />
+              </div>
+            ) : !meta ? (
+              <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-slate-900 p-6 space-y-4 max-w-3xl">
+                <div className="space-y-1">
+                  <div className="text-[11px] font-mono uppercase tracking-wide text-red-700 dark:text-red-400">
+                    Backend Service Diagnostic
+                  </div>
+                  <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+                    TrustChain Decision Backend Is Unavailable
+                  </h2>
+                  <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                    {error || 'Unable to load engine metadata from /api/meta.'}
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 p-4 space-y-2 text-xs font-mono">
+                  <div className="flex justify-between gap-4">
+                    <span className="text-slate-500">GET /api/health</span>
+                    <span className={health ? 'text-amber-700 dark:text-amber-400' : 'text-red-700 dark:text-red-400'}>
+                      {health
+                        ? health.python_available === false
+                          ? '200 OK (Express up, python3 missing)'
+                          : `200 OK (${health.status})`
+                        : 'Unavailable / non-JSON response'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-slate-500">GET /api/meta</span>
+                    <span className="text-red-700 dark:text-red-400">Failed to return engine JSON</span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-slate-500">Required Runtime</span>
+                    <span className="text-slate-800 dark:text-slate-200">Node.js 22 + Python 3.10+ (`npm start`)</span>
+                  </div>
+                </div>
+
+                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  TrustChain AI executes deterministic decision traces, SHA-256 hash chaining, counterfactuals, and the UCI Validation Lab inside the Express + Python 3 backend (`server.ts` + `server/python_bridge.py`). If this deployment serves only static `dist/` assets or uses a Node-only container without Python 3, `/api/*` requests fail with HTTP 503. Deploy the included Node + Python `Dockerfile` (`npm start`) so both runtimes start on `$PORT`.
+                </p>
+
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => void loadEngineWorkspace()}
+                    className="inline-flex items-center gap-2 rounded-lg bg-slate-900 dark:bg-slate-100 px-4 py-2 text-xs font-semibold text-white dark:text-slate-900 hover:opacity-90 cursor-pointer"
+                  >
+                    Retry Connection
+                  </button>
+                </div>
               </div>
             ) : (
               <Suspense
@@ -453,14 +469,9 @@ export default function App() {
                   {tab === 'showcase' && (
                     <AccountabilityTourView
                       meta={meta}
-                      accessStatus={accessStatus}
                       onMetaUpdated={handleMetaUpdated}
                       onCaseUpdated={handleCaseUpdate}
                       onOpenCase={(cid) => void handleSelectCaseId(cid)}
-                      onRequestUnlock={(reason) => {
-                        setOperatorReason(reason || null);
-                        setOperatorModalOpen(true);
-                      }}
                       onNavigateTab={(t) => switchTab(t)}
                     />
                   )}
@@ -544,21 +555,6 @@ export default function App() {
                 <div className="space-y-2.5 pt-4 border-t border-slate-200 dark:border-slate-800">
                   <button
                     type="button"
-                    onClick={() => {
-                      setMobileNavOpen(false);
-                      setOperatorReason(null);
-                      setOperatorModalOpen(true);
-                    }}
-                    className="w-full flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      {opUnlocked ? <Lock className="w-4 h-4 text-emerald-500" /> : <KeyRound className="w-4 h-4" />}
-                      <span>{opUnlocked ? 'Operator Unlocked' : 'Operator Access'}</span>
-                    </span>
-                    <span className="font-mono text-[11px] text-slate-500">{opUnlocked ? 'active' : 'locked'}</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={toggleTheme}
                     className="w-full flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer"
                   >
@@ -574,17 +570,6 @@ export default function App() {
             </motion.div>
           )}
         </AnimatePresence>
-
-        <OperatorAccessModal
-          open={operatorModalOpen}
-          reason={operatorReason}
-          accessStatus={accessStatus}
-          onClose={() => {
-            setOperatorModalOpen(false);
-            setOperatorReason(null);
-          }}
-          onChanged={() => void refreshStatus()}
-        />
 
         <OfflineIndicator />
       </div>

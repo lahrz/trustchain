@@ -5,8 +5,6 @@ import {
   CheckCircle2,
   FlaskConical,
   GitCompare,
-  KeyRound,
-  Lock,
   Play,
   RefreshCw,
   RotateCcw,
@@ -14,11 +12,9 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
-  Unlock,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type {
-  AccessStatus,
   CaseBundle,
   CounterfactualResult,
   EngineMeta,
@@ -28,11 +24,9 @@ import type {
 
 interface AccountabilityTourViewProps {
   meta: EngineMeta;
-  accessStatus: AccessStatus | null;
   onMetaUpdated: (meta: EngineMeta) => void;
   onCaseUpdated?: (bundle: CaseBundle) => void;
   onOpenCase: (caseId: string) => void;
-  onRequestUnlock: (reason?: string) => void;
   onNavigateTab: (tab: 'decisions' | 'simulation' | 'validation' | 'governance') => void;
 }
 
@@ -209,11 +203,9 @@ interface ScenarioFResult {
 
 export const AccountabilityTourView: React.FC<AccountabilityTourViewProps> = ({
   meta,
-  accessStatus,
   onMetaUpdated,
   onCaseUpdated,
   onOpenCase,
-  onRequestUnlock,
   onNavigateTab,
 }) => {
   const [runningAE, setRunningAE] = useState(false);
@@ -230,8 +222,6 @@ export const AccountabilityTourView: React.FC<AccountabilityTourViewProps> = ({
   const [resettingDemo, setResettingDemo] = useState(false);
   const [errorF, setErrorF] = useState<string | null>(null);
   const [scenarioF, setScenarioF] = useState<ScenarioFResult | null>(null);
-
-  const opUnlocked = Boolean(accessStatus?.unlocked);
 
   const runScenariosAThroughE = async () => {
     setRunningAE(true);
@@ -320,10 +310,6 @@ export const AccountabilityTourView: React.FC<AccountabilityTourViewProps> = ({
   };
 
   const runScenarioF = async () => {
-    if (!opUnlocked) {
-      onRequestUnlock('Unlock Operator Access to execute Scenario F (live outcome feedback & model version evolution).');
-      return;
-    }
     setRunningF(true);
     setErrorF(null);
     try {
@@ -386,10 +372,6 @@ export const AccountabilityTourView: React.FC<AccountabilityTourViewProps> = ({
   };
 
   const handleResetDemoEngine = async () => {
-    if (!opUnlocked) {
-      onRequestUnlock('Unlock Operator Access to reset demo engine state cleanly.');
-      return;
-    }
     setResettingDemo(true);
     setErrorF(null);
     setErrorAE(null);
@@ -436,17 +418,15 @@ export const AccountabilityTourView: React.FC<AccountabilityTourViewProps> = ({
             <span>{runningAE ? 'Executing Scenarios A–E...' : 'Run Scenarios A–E (Public Tour)'}</span>
           </button>
 
-          {opUnlocked && (
-            <button
-              type="button"
-              onClick={handleResetDemoEngine}
-              disabled={resettingDemo || runningAE}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-50"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>{resettingDemo ? 'Resetting...' : 'Reset Demo Engine'}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleResetDemoEngine}
+            disabled={resettingDemo || runningAE}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-50"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>{resettingDemo ? 'Resetting...' : 'Reset Demo Engine'}</span>
+          </button>
         </div>
       </div>
 
@@ -710,10 +690,10 @@ export const AccountabilityTourView: React.FC<AccountabilityTourViewProps> = ({
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-mono">
               <span className="text-teal-700 dark:text-teal-400 font-semibold">SCENARIO F · OUTCOME LEARNING</span>
-              {opUnlocked ? (
-                <Unlock className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              {scenarioF ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               ) : (
-                <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
               )}
             </div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -740,26 +720,15 @@ export const AccountabilityTourView: React.FC<AccountabilityTourViewProps> = ({
             )}
           </div>
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-            {opUnlocked ? (
-              <button
-                type="button"
-                onClick={runScenarioF}
-                disabled={runningF || resettingDemo}
-                className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-3 py-1.5 font-semibold hover:opacity-90 cursor-pointer disabled:opacity-50"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{runningF ? 'Updating...' : scenarioF ? 'Run Another Trial' : 'Execute Scenario F'}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onRequestUnlock('Unlock Operator Access to execute Scenario F (live outcome learning).')}
-                className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 px-3 py-1.5 font-semibold hover:bg-amber-100 dark:hover:bg-amber-950/70 cursor-pointer"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>Unlock Operator for Scenario F</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={runScenarioF}
+              disabled={runningF || resettingDemo}
+              className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 px-3 py-1.5 font-semibold hover:opacity-90 cursor-pointer disabled:opacity-50"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{runningF ? 'Updating...' : scenarioF ? 'Run Another Trial' : 'Execute Scenario F'}</span>
+            </button>
             <button
               type="button"
               onClick={() => onNavigateTab('simulation')}

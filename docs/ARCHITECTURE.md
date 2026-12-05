@@ -26,15 +26,15 @@ In automated underwriting and regulated AI risk workflows, conventional pipeline
 |  - 800-Loan Synthetic Simulation + Confusion Matrix + Tradeoffs         |
 |  - Governance Workspace (Model Registry, Audit Log & Backups, Config)   |
 +------------------------------------+------------------------------------+
-                                     | HTTP JSON (/api/*) + Bearer Token
+                                     | HTTP JSON (/api/*)
                                      v
 +-------------------------------------------------------------------------+
 | Express Server & Security Layer (server.ts + server/security.ts)        |
 |  - Proxy Trust (`trust proxy = 1`) for accurate per-client IP limits    |
 |  - Security Headers (`nosniff`, `Referrer-Policy`, `no-store` on `/api`)|
 |  - Strict CORS Allowlist (foreign origins -> 403)                       |
-|  - Bounded Sliding-Window Rate Limiter + JTI Revocation Pruning         |
-|  - OperatorAccessManager (scrypt + HMAC-SHA256 Bearer tokens)           |
+|  - Bounded Sliding-Window Rate Limiter across API/Mutation/Analytics    |
+|  - Password-Free Public Demo Access (`auth_required: false`)            |
 |  - ReadCache (5s TTL on `/api/meta`, invalidated on every state write)  |
 |  - PythonBridge Timeout Guards (`30s` standard, `120s` heavy analytics) |
 +------------------------------------+------------------------------------+
@@ -98,7 +98,7 @@ To benchmark prediction and escalation calibration cleanly **without modifying `
 | Aspect | Currently Implemented Scope | Planned Production Extensions |
 |---|---|---|
 | State Persistence | Atomic local JSON/JSONL (`bridge_state.json`, `bridge_audit.jsonl`, `bridge_extras.json`) via temp-file + `os.replace()` | PostgreSQL + append-only Object Lock / WORM storage |
-| Process Topology | Single Express server + single long-lived `python3` stdio bridge with `30s`/`120s` timeouts | Horizontally scaled stateless FastAPI/gRPC workers behind queue |
+| Process Topology | Single Express server (`node server.ts`) + single long-lived `python3` stdio bridge with `30s`/`120s` timeouts, packaged in `Dockerfile` (`node:22-bookworm-slim` + `python3`) with structured HTTP `503` diagnostics if Python is missing | Horizontally scaled stateless FastAPI/gRPC workers behind queue |
 | Evidence Authenticity | Declared source verification tiers + empirical Beta reliability updates | Cryptographic mTLS / JWS signatures verified per bureau/KYC webhook |
-| Access Control | Non-blocking read/showcase + `OperatorAccessManager` (`scrypt` + HMAC-SHA256 Bearer tokens) | Enterprise OIDC/SSO with role-scoped RBAC (`viewer`, `underwriter`, `auditor`, `admin`) |
+| Access Control | Password-free public hackathon demo (`auth_required: false`) + CORS/rate limits | Enterprise OIDC/SSO with role-scoped RBAC (`viewer`, `underwriter`, `auditor`, `admin`) |
 | Domain Benchmark | Retrospective UCI Taiwan 2005 benchmark on isolated 19-feature adapter | Multi-region, contemporary real-world bureau calibration & drift monitoring |

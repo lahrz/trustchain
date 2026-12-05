@@ -776,28 +776,23 @@ export interface SelfTestResult {
   raw_output: string;
 }
 
-export interface AccessStatus {
-  protection_enabled: boolean;
-  configured_via: 'env' | 'file' | 'unset';
-  setup_required: boolean;
-  unlocked: boolean;
-  protected_routes: string[];
-  public_routes: string[];
-}
-
 export interface SystemHealth {
   status: string;
+  demo_mode: string;
   auth_required: boolean;
-  operator_protection: boolean;
-  operator_unlocked: boolean;
-  operator_setup_required: boolean;
   bridge_alive: boolean;
+  python_available?: boolean;
+  python_binary?: string | null;
+  python_version?: string | null;
+  python_error?: string | null;
+  backend_ready?: boolean;
   uptime_s: number;
   memory_rss_mb: number;
   cache: {
     meta_hits: number;
     meta_misses: number;
   };
+  public_routes?: string[];
 }
 
 export interface ValidationDatasetInspection {

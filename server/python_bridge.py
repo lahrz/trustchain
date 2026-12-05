@@ -24,7 +24,9 @@ from typing import Any, Dict, List, Optional
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROJ_PATH = os.path.join(ROOT_DIR, "public", "assets", "aistudio", "trustchain_proj_d400663e.py")
-STATE_DIR = os.path.abspath(os.environ.get("TRUSTCHAIN_DATA_DIR") or os.path.join(ROOT_DIR, "trustchain_out"))
+STATE_DIR = os.path.abspath(
+    os.environ.get("TRUSTCHAIN_DATA_DIR") or os.path.join(tempfile.gettempdir(), "trustchain_out")
+)
 STATE_PATH = os.path.join(STATE_DIR, "bridge_state.json")
 AUDIT_PATH = os.path.join(STATE_DIR, "bridge_audit.jsonl")
 EXTRAS_PATH = os.path.join(STATE_DIR, "bridge_extras.json")

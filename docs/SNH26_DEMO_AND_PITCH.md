@@ -3,7 +3,7 @@
 ## 5-Minute End-to-End Live Demonstration Script
 
 ### 0:00 – 0:45 | Command Centre & Zero-Friction Launch
-- Open the live app (`http://localhost:3000`). Point out that evaluators immediately explore dashboards, traces, counterfactuals, and the Real-World Validation Lab without hitting a forced login wall, while write operations stay safeguarded under **Operator Access**.
+- Open the live app (`http://localhost:3000` or the deployed Cloud Run URL). Point out that judges and evaluators immediately explore dashboards, traces, counterfactuals, live outcome feedback, configuration, and the Real-World Validation Lab with **zero login, password, or passphrase prompts**.
 - On **Dashboard**, highlight that TrustChain tracks decisions, policy override rate, mean epistemic uncertainty interval width, outcomes/Brier score, and live SHA-256 ledger health without mock telemetry.
 
 ### 0:45 – 2:15 | Live 6-Scenario Cockpit (Scenarios A–E in `Showcase`)
@@ -22,7 +22,7 @@
   - Open **Compare Traces** (`CLEAN-001` vs `DEMO-001`) to inspect exact per-feature contribution deltas.
 
 ### 3:30 – 4:15 | Closed-Loop Outcome Learning & Historical Replay (Scenario F)
-- Return to **Showcase**, click **Unlock Operator for Scenario F**, claim/unlock Operator Access, and click **Execute Scenario F**.
+- Return to **Showcase** and click **Execute Scenario F** directly (no unlock or passphrase required).
 - Show `LEARN-SNH-001` receiving `DEFAULT` feedback -> causal leave-one-source-out blame + Beta reliability down-weighting -> engine advancing `v1 -> v2`, while historical `CLEAN-001` and `DEMO-001` preserve `model_version=1` with byte-identical `replay_digest` match (`ok: true`).
 
 ### 4:15 – 5:00 | Real-World Validation Lab & 800-Loan Simulation (`Validation` & `Simulation`)
